@@ -28,9 +28,10 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
         req('/config',None,403,Host='attacker.invalid')
         info=req('/config')
         assert info['base']=='https://zhituan.club/v1' and info['model']=='gpt-image-2'
-        with patch.object(g,'open_page') as browser, contextlib.redirect_stdout(io.StringIO()):
+        with patch.object(g,'open_page') as browser, patch.object(client,'create_shortcut') as shortcut, contextlib.redirect_stdout(io.StringIO()):
             assert client.run(SimpleNamespace(setup=True))==0
             browser.assert_called_once()
+            shortcut.assert_called_once()
             assert client.run(SimpleNamespace(setup=False,status=True))==2
         d=dict(key='test-key-123456',base=info['base'],model=info['model'],revision='')
         req('/config',dict(d,base='https://example.invalid/v1'),400)

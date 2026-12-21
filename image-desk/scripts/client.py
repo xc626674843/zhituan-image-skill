@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 # Embedded Python ignores PYTHONPATH and the script directory.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gateway as g
+from desktop import create_shortcut
 
 
 def start():
@@ -60,6 +61,8 @@ def run(args):
     start()
     if args.setup:
         g.open_page()
+        if not create_shortcut():
+            print('桌面快捷方式未创建，下次仍可双击技能目录中的“启动生图工具.cmd”。')
         print('已请求打开智团生图控制台：'+g.ROOT+'/')
         return 0
     cfg = g.load()

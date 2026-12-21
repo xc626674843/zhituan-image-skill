@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 let config;
 async function call(path, body) {
   const opts = body ? {method: 'POST', headers: {'X-Image-Desk':'1','Content-Type':'application/json'}, body:JSON.stringify(body)} : {};
-  const response = await fetch(path, opts).catch(() => {throw Error('连接已断开，请在 Codex 输入「$image-desk 打开控制台」。')});
+  const response = await fetch(path, opts).catch(() => {throw Error('连接已断开，请双击桌面「智团生图工具」或技能目录的「启动生图工具.cmd」。')});
   const data = await response.json();
   if (!response.ok) throw Error(data.error.message);
   return data;
