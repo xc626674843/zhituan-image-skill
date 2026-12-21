@@ -11,12 +11,14 @@ import subprocess
 import sys
 import time
 from urllib.parse import urlsplit
+# Embedded Python ignores PYTHONPATH and the script directory.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gateway as g
 
 
 def start():
     if not g.running():
-        subprocess.Popen([str(Path(sys.executable).with_name('pythonw.exe')), '-B', str(g.HOME / 'gateway.py')],
+        subprocess.Popen([str(Path(sys.executable).with_name('pythonw.exe')), '-I', '-B', str(g.HOME / 'gateway.py')],
                          creationflags=subprocess.CREATE_NO_WINDOW, close_fds=True,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(50):
@@ -96,9 +98,15 @@ if __name__ == '__main__':
     group.add_argument('--setup', action='store_true')
     group.add_argument('--status', action='store_true')
     group.add_argument('--prompt')
+    group.add_argument('--prompt-file', type=Path)
     parser.add_argument('--size')
     try:
-        sys.exit(run(parser.parse_args()))
+        args = parser.parse_args()
+        if args.prompt_file:
+            args.prompt = args.prompt_file.read_text(encoding='utf-8-sig').strip()
+            if not args.prompt:
+                raise g.Error('提示词文件为空。')
+        sys.exit(run(args))
     except g.Error as exc:
         sys.exit(str(exc))
     except (ValueError, OSError, http.client.HTTPException, KeyError, TypeError):

@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import secrets
 import socket
+import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -16,6 +17,7 @@ from urllib.parse import urlsplit
 HOST, PORT = '127.0.0.1', 17866
 ROOT = f'http://{HOST}:{PORT}'
 HOME = Path(__file__).resolve().parent
+sys.path.insert(0, str(HOME))
 STORE = Path(os.environ['LOCALAPPDATA']) / 'ZhituanImageDesk' / 'default.dpapi'
 LOCK = threading.Lock()
 MAX_RESULT = 64 * 1024 * 1024
