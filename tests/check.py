@@ -1,0 +1,69 @@
+import base64, contextlib, http.client, io, json, os, sys, tempfile, threading
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'image-desk' / 'scripts'))
+import gateway as g
+import client
+
+with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
+    g.STORE = Path(tmp) / 'test.dpapi'
+    srv = g.Server((g.HOST,0),g.Handler)
+    g.PORT = srv.server_port
+    t = threading.Thread(target=srv.serve_forever,daemon=True)
+    t.start()
+    origin = 'http://127.0.0.1:'+str(g.PORT)
+    def req(path, d=None, status=200, **kw):
+        con = http.client.HTTPConnection(g.HOST,g.PORT,timeout=5)
+        headers = {'Sec-Fetch-Site':'same-origin','X-Image-Desk':'1','Origin':origin,'Content-Type':'application/json',**kw}
+        con.request('GET' if d is None else 'POST',path,None if d is None else json.dumps(d),headers)
+        r = con.getresponse(); data=r.read();con.close()
+        assert r.status==status, (r.status,status)
+        assert b'test-key-123456' not in data
+        return json.loads(data) if r.getheader('Content-Type').startswith('application/json') else data
+    try:
+        assert g.running() and b'id="secret"' in req('/') and req('/app.js') and req('/style.css')
+        assert req('/config')['saved'] is False
+        req('/config',{},403,Origin='https://example.invalid')
+        req('/config',None,403,Host='attacker.invalid')
+        info=req('/config')
+        assert info['base']=='https://zhituan.club/v1' and info['model']=='gpt-image-2'
+        with patch.object(g,'open_page') as browser, contextlib.redirect_stdout(io.StringIO()):
+            assert client.run(SimpleNamespace(setup=True))==0
+            browser.assert_called_once()
+            assert client.run(SimpleNamespace(setup=False,status=True))==2
+        d=dict(key='test-key-123456',base=info['base'],model=info['model'],revision='')
+        req('/config',dict(d,base='https://example.invalid/v1'),400)
+        cfg=req('/config',d);assert cfg['ready']
+        assert d['key'].encode() not in g.STORE.read_bytes()
+        tok=req('/local-token',{})['token']; assert tok != d['key'] and tok.encode() not in g.STORE.read_bytes()
+        auth={'Authorization':'Bearer '+tok}
+        api='/v1/images/generations'
+        req(api,{},401)
+        req('/config',d,409)
+        assert req('/v1/models',**auth)['data'][0]['id']=='gpt-image-2'
+        req('/config',dict(d,base='https://other.invalid',revision=cfg['revision']),400)
+        req(api,{'prompt':'x','model':'wrong'},400,**auth)
+        png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a26kAAAAASUVORK5CYII='
+        with patch.object(http.client,'HTTPSConnection') as upstream:
+            remote=upstream.return_value; response=remote.getresponse.return_value
+            response.status=200;response.read.return_value=json.dumps({'data':[{'b64_json':png}]}).encode()
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                assert client.run(SimpleNamespace(setup=False,status=False,prompt='蓝色小岛',size='1024x1024'))==0
+            assert Path(output.getvalue().strip()).read_bytes()==base64.b64decode(png)
+            method,path,request,headers=remote.request.call_args.args
+            assert (method,path)==('POST',api) and headers['Authorization']=='Bearer test-key-123456'
+            assert json.loads(request)['model']=='gpt-image-2' and json.loads(request)['prompt']=='蓝色小岛'
+            result=req('/draw',dict(revision=cfg['revision'],prompt='湖面',size='1024x1536'))
+            assert result==dict(ext='png',data=png)
+            assert upstream.call_args.args[0]=='zhituan.club'
+            response.status=302;req(api,{'prompt':'x'},502,**auth)
+            response.status=401;req(api,{'prompt':'x'},401,**auth)
+        cfg=req('/config',dict(d,key='other-test-key',revision=cfg['revision']))
+        req(api,{},401,**auth)
+        assert not req('/config',{'clear':True,'revision':cfg['revision']})['saved']
+        assert not g.STORE.exists()
+        req(api,{},401,**auth)
+        print('PASS SETUP DPAPI AUTH GPT_IMAGE_2 CLI_PNG WEB_PNG ROTATE CLEAR')
+    finally:
+        srv.shutdown(); srv.server_close(); t.join()

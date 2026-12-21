@@ -1,0 +1,278 @@
+"""Local image configuration and OpenAI-compatible non-streaming generation gateway."""
+import argparse
+import ctypes as ct
+import hmac
+import http.client
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
+
+HOST, PORT = '127.0.0.1', 17866
+ROOT = f'http://{HOST}:{PORT}'
+HOME = Path(__file__).resolve().parent
+STORE = Path(os.environ['LOCALAPPDATA']) / 'ZhituanImageDesk' / 'default.dpapi'
+LOCK = threading.Lock()
+MAX_RESULT = 64 * 1024 * 1024
+
+
+class Error(Exception):
+    def __init__(self, message, status=400):
+        self.status = status
+        super().__init__(message)
+
+
+class Blob(ct.Structure):
+    _fields_ = [('size', ct.c_uint32), ('data', ct.c_void_p)]
+
+
+def dpapi(data, encrypt):
+    raw = ct.create_string_buffer(data)
+    src, dst = Blob(len(data), ct.addressof(raw)), Blob()
+    lib = ct.windll.crypt32
+    fn = lib.CryptProtectData if encrypt else lib.CryptUnprotectData
+    if not fn(ct.byref(src), None, None, None, None, 1, ct.byref(dst)):
+        raise Error('Windows 加密存储不可用，请使用保存密钥时的 Windows 账户。', 500)
+    try:
+        return ct.string_at(dst.data, dst.size)
+    finally:
+        ct.memset(dst.data, 0, dst.size)
+        ct.windll.kernel32.LocalFree(ct.c_void_p(dst.data))
+
+
+def load():
+    if not STORE.exists():
+        return dict(key='', base='https://zhituan.club/v1', model='gpt-image-2', token='', revision='')
+    return json.loads(dpapi(STORE.read_bytes(), False))
+
+
+def public(c):
+    return dict(base=c['base'], model=c['model'], saved=bool(c['key']),
+                ready=bool(c['key'] and c['base'] and c['model']), revision=c['revision'])
+
+
+def normalize(s):
+    if not s:
+        return ''
+    try:
+        u = urlsplit(s)
+        if (u.scheme != 'https' or not u.hostname or u.port == 0
+                or u.username is not None or '?' in s or '#' in s or '\\' in s
+                or not s.isascii() or any(ord(x) < 33 or ord(x) > 126 for x in s)):
+            raise ValueError
+    except ValueError:
+        raise Error('请填写 HTTPS 接口地址，不含密钥、参数或空格。')
+    path = u.path.rstrip('/').removesuffix('/images/generations').rstrip('/')
+    return 'https://' + u.netloc.lower() + (path or '/v1')
+
+
+def save(d):
+    with LOCK:
+        old = load()
+        if d.get('revision') != old['revision']:
+            raise Error('配置已更新，请刷新页面后重试。', 409)
+        if d.get('clear') is True:
+            STORE.unlink(missing_ok=True)
+            return public(load())
+        if not all(isinstance(d.get(k), str) for k in ('key', 'model', 'base')):
+            raise Error('配置格式错误。')
+        key, model, base = (d[k].strip() for k in ('key', 'model', 'base'))
+        base = normalize(base)
+        if base != 'https://zhituan.club/v1' or model != 'gpt-image-2':
+            raise Error('智团版仅使用智团官方地址和 gpt-image-2。')
+        if len(base) > 1024 or len(model) > 180 or not model.isprintable():
+            raise Error('请检查接口地址和模型名称。')
+        if not key and old['base'] and old['base'] != base:
+            raise Error('更换接口地址时，请重新输入对应的密钥。')
+        key = key or old['key']
+        if not (8 <= len(key) <= 4096 and key.isascii() and key.isprintable() and ' ' not in key):
+            raise Error('请输入完整的 API 密钥，不含 Bearer 前缀或空格。')
+        if key in base or key in model or key == old['token']:
+            raise Error('请将服务商密钥只填入 API 密钥栏。')
+        c = dict(base=base, model=model, key=key, token=old['token'] if old['key']==key else 'img-'+secrets.token_urlsafe(32),
+                 revision=secrets.token_hex(16))
+        STORE.parent.mkdir(parents=True, exist_ok=True)
+        encrypted = dpapi(json.dumps(c).encode(), True)
+        with tempfile.NamedTemporaryFile(dir=STORE.parent, delete=False) as f:
+            f.write(encrypted)
+        try:
+            os.replace(f.name, STORE)
+        finally:
+            Path(f.name).unlink(missing_ok=True)
+        return public(c)
+
+
+def generate(c, body):
+    if c['base'] != 'https://zhituan.club/v1' or c['model'] != 'gpt-image-2':
+        raise Error('配置不匹配，请在控制台重新配置。', 409)
+    if not public(c)['ready']:
+        raise Error('请先在本地控制台补齐密钥、接口地址和模型。', 503)
+    if not isinstance(body.get('prompt'), str) or not body['prompt'].strip():
+        raise Error('请填写图片提示词。')
+    if body.get('stream') or type(body.get('n', 1)) is not int or not 1 <= body.get('n', 1) <= 10:
+        raise Error('仅支持非流式请求，每次 1 至 10 张。')
+    if body.get('model') and body['model'] not in ('default', c['model']):
+        raise Error('模型与本地配置不同，请使用 default 或控制台中的模型名。')
+    body = dict(body, model=c['model'])
+    u = urlsplit(c['base'])
+    con = http.client.HTTPSConnection(u.hostname, u.port, timeout=240)
+    try:
+        con.request('POST', u.path + '/images/generations', json.dumps(body).encode(),
+                    {'Authorization': 'Bearer '+c['key'], 'Content-Type': 'application/json'})
+        resp = con.getresponse()
+        if resp.status != 200:
+            info = {400:'请检查模型和请求参数', 401:'请检查服务商密钥', 402:'请检查账户余额',
+                    403:'请检查模型权限', 404:'请检查接口地址或模型', 429:'请检查额度或稍后重试'}
+            raise Error(f'服务商 HTTP {resp.status}：'+info.get(resp.status, '请求未成功，未跟随跳转。'),
+                        resp.status if 400 <= resp.status < 600 else 502)
+        data = resp.read(MAX_RESULT + 1)
+        if len(data) > MAX_RESULT or c['key'].encode() in data:
+            raise Error('上游返回异常，已拦截。', 502)
+        obj = json.loads(data)
+        if (not isinstance(obj, dict) or not isinstance(obj.get('data'), list) or not obj['data']
+                or not all(isinstance(i, dict) and (i.get('b64_json') or i.get('url')) for i in obj['data'])):
+            raise Error('请确认服务商支持同步 Images API，返回 data 中的图片或链接。', 502)
+        return obj
+    except TimeoutError:
+        raise Error('上游超时，请先检查服务商任务记录，避免重复扣费。', 504)
+    except (OSError, http.client.HTTPException, ValueError):
+        raise Error('未收到有效生图响应，请检查网络与服务商接口地址。', 502)
+    finally:
+        con.close()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def send(self, obj, status=200, mime='application/json'):
+        data = obj if isinstance(obj, bytes) else json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header('Content-Type', mime+'; charset=utf-8')
+        self.send_header('Cache-Control','no-store')
+        self.send_header('X-Content-Type-Options','nosniff')
+        self.send_header('Referrer-Policy','no-referrer')
+        self.send_header('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'")
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def route(self):
+        self.connection.settimeout(10)
+        origin = f'http://{HOST}:{self.server.server_port}'
+        if ('http://'+self.headers.get('Host','') != origin or self.headers.get('Origin',origin) != origin
+                or self.headers.get('Sec-Fetch-Site', 'none') not in ('same-origin','none') and self.path != '/'):
+            raise Error('仅限本机同源访问。', 403)
+        if self.command == 'GET':
+            assets = {'/': ('index.html','text/html'), '/app.js':('app.js','text/javascript'), '/style.css':('style.css','text/css')}
+            if self.path in assets:
+                name, mime = assets[self.path]
+                return self.send((HOME / name).read_bytes(), mime=mime)
+            if self.path == '/health':
+                return self.send({'service':'zhituan-desk','version':1})
+            if self.path == '/config':
+                return self.send(public(load()))
+        if self.path.startswith('/v1/'):
+            c = load()
+            if not c['token'] or not hmac.compare_digest(self.headers.get('Authorization','').encode(), ('Bearer '+c['token']).encode()):
+                raise Error('请在控制台复制本地令牌作为 API Key。', 401)
+            if self.path == '/v1/models' and self.command == 'GET':
+                models = [dict(id=c['model'],object='model',owned_by='local')] if c['model'] else []
+                return self.send(dict(object='list', data=models))
+        elif self.headers.get('Sec-Fetch-Site') != 'same-origin' or self.headers.get('Origin') != origin or self.headers.get('X-Image-Desk') != '1':
+            raise Error('请从本机控制台操作。', 403)
+        if self.command != 'POST' or self.headers.get_content_type() != 'application/json':
+            raise Error('请提交 JSON。', 415)
+        length = int(self.headers.get('Content-Length','0'))
+        if not 0 < length <= 512*1024:
+            raise Error('请求大小不正确。', 413)
+        d = json.loads(self.rfile.read(length))
+        if not isinstance(d,dict):
+            raise Error('请提交 JSON 对象。')
+        if self.path == '/config':
+            return self.send(save(d))
+        if self.path == '/draw':
+            import base64
+            from client import fetch_image
+            c = load()
+            if d.get('revision') != c['revision']:
+                raise Error('配置已更新，请刷新页面。', 409)
+            if d.get('size') not in ('1024x1024','1024x1536','1536x1024'):
+                raise Error('请选择图片尺寸。')
+            result = generate(c,dict(prompt=d.get('prompt'),n=1,size=d['size']))
+            try:
+                image, ext = fetch_image(result['data'][0])
+            except Exception:
+                raise Error('上游已响应，但图片下载失败，请先查智团用量，不要重复提交。',502)
+            return self.send(dict(ext=ext, data=base64.b64encode(image).decode('ascii')))
+        if self.path == '/local-token':
+            return self.send({'token':load()['token']})
+        if self.path == '/v1/images/generations':
+            return self.send(generate(c,d))
+        raise Error('路径不存在。', 404)
+
+    def handle_request(self):
+        try:
+            self.route()
+        except Error as e:
+            self.send({'error':{'message':str(e)}},e.status)
+        except (ValueError, RecursionError):
+            self.send({'error':{'message':'数据格式无效。'}},400)
+        except (BrokenPipeError,ConnectionResetError):
+            pass
+        except Exception:
+            self.send({'error':{'message':'本地服务异常，请检查加密存储和文件权限。'}},500)
+
+    do_GET = do_POST = handle_request
+
+
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = False
+    def server_bind(self):
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
+def running():
+    conn = http.client.HTTPConnection(HOST, PORT, timeout=2)
+    try:
+        conn.request('GET', '/health')
+        return json.loads(conn.getresponse().read(300)) == {'service':'zhituan-desk','version':1}
+    except (ValueError, OSError, http.client.HTTPException):
+        return False
+    finally:
+        conn.close()
+
+
+def open_page():
+    import subprocess
+    chrome = Path(os.environ['ProgramFiles'])/'Google/Chrome/Application/chrome.exe'
+    if chrome.is_file():
+        subprocess.Popen([str(chrome), ROOT+'/'])
+    else:
+        os.startfile(ROOT+'/')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--open',action='store_true')
+    args = parser.parse_args()
+    try:
+        srv = Server((HOST,PORT), Handler)
+    except OSError:
+        if not running():
+            if args.open:
+                ct.windll.user32.MessageBoxW(None,'17866 端口被其他程序占用，请检查后重试。','生图控制台',16)
+            raise SystemExit(1)
+        if args.open:
+            open_page()
+    else:
+        if args.open:
+            threading.Timer(0.25,open_page).start()
+        with srv:
+            srv.serve_forever()
