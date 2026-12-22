@@ -1,0 +1,6 @@
+interface:
+  display_name: "Image Desk · 生图与短片"
+  short_description: "直接在 Codex 对话中生成图片、复用上一张图制作竖屏短片"
+  default_prompt: "使用 $image-desk 检查生图和短片功能是否就绪，只检查，不生成或扣费。"
+policy:
+  allow_implicit_invocation: true

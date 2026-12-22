@@ -1,33 +1,38 @@
-# Image Desk · 智团生图与本地短片
+# Image Desk · 在 Codex 对话里生图、做短片
 
-Windows 10/11 x64，内置 Python 3.14.11。安装或更新技能时一次性取得运行环境，之后启动控制台无需联网、安装 Python 或修改 PATH。**生成图片仍需联网，使用自己的智团密钥和额度。** 本项目为第三方工具，不是智团官方产品。
+**CC Switch 只负责安装和更新。** 安装后在 Codex 桌面端说出想要的画面，再接着说“把刚才那张做成视频”。不需要把图片搬到另一个程序，也不需要手动运行命令。面向 Windows 10/11 x64，随技能内置 Python。本项目为第三方工具。
 
-## 第一次使用
+## 安装一次
 
-1. CC Switch → Skills → 仓库管理，添加 `xc626674843/zhituan-image-skill`，分支 `main`，技能路径留空。搜索 `image-desk`，安装到 Codex。如果已安装，在「已安装」里检查更新。重启 Codex 或新建会话。
-2. 在 Codex 输入：`$image-desk 打开生图控制台，先不要生成图片。` 也可直接双击技能目录的 **启动生图工具.cmd**。常见位置：`%USERPROFILE%\.cc-switch\skills\image-desk`。如果使用自定义目录，请打开 CC Switch 所显示的实际技能目录。
-3. 在弹出的本机网页保存自己的智团生图密钥。地址和模型已预填：`https://zhituan.club/v1`、`gpt-image-2`。需要有相应图像权限的分组。不要把密钥发到对话或上传仓库。
-4. 打开控制台时会尝试创建「智团生图工具」桌面快捷方式，已有同名文件会保留。创建快捷方式使用 Windows PowerShell；若受限，可直接双击原启动文件。重启后可通过快捷方式再次打开。
-5. 需要出图时在网页中填写描述并点击生成，下载原图。或在 Codex 输入：`$image-desk 请生成一张 1024x1536 的写实山湖晨景。` 图片保存到项目的 output/imagegen。请求超时请先核对智团用量。
-
-## 把图片做成短片
-
-两种入口共用一个视频组件。**第一次在「制作 3 秒短片」里点击「安装视频组件」并确认**。以后就能离线制作，不需要另配视频 API。
-
-- **已有图片**：打开控制台 → 从电脑选图 → 选择「震撼推进」或「舒缓推近」→ 勾选或关闭环境音效 → 制作 → 下载 MP4。无需填写密钥，不消耗智团额度。
-- **从文字开始**：用自己的密钥生成一张竖图，点击「用这张图做短片」。仅生图消耗额度；重复制作视频不会重新生图。关闭页面或换图前，请先下载要保留的文件。
-
-支持小于等于 24 MB、2500 万像素的 PNG、JPEG、静态 WebP。输出为 3 秒、9:16、1080×1920、30 fps 的 H.264 MP4。图片按中心裁切后做镜头推近，可叠加本地合成的音效。这是单图动画，不会让人物说话或自动生成新场景。请将主体放在画面中央。
-
-### 可直接发给同事
-
-安装或更新 CC Switch 的 `xc626674843/zhituan-image-skill`（分支 `main`）里的 `image-desk`，然后在新会话里发：
+1. CC Switch → Skills → 仓库管理。添加 `xc626674843/zhituan-image-skill`，分支 `main`，技能路径留空。
+2. 搜索 `image-desk`，选择安装到 **Codex**。已安装的用户在原技能上检查更新，不用再导入一个供应商或复制脚本。
+3. 在 Codex 新开会话，发送下面这句话。若未识别技能，重启 Codex 后再试。
 
 ```text
-$image-desk 打开生图和短片控制台。先检查视频组件，缺少时问我是否安装。只做配置，不要生图或扣费。
+$image-desk 检查生图和短片功能。没有配置时帮我打开本机密钥设置，已配置就不要打开网页。只做准备，不生成图片。
 ```
 
-有图片时，可附图并发：`$image-desk 用我提供的图片做 3 秒竖屏短片，震撼推进，带音效，不重新生图。`
+每个人使用自己的智团生图密钥。首次需要配置时，仅在本机设置页填写；保存后回到对话。使用支持图像权限的分组，接口和模型已预设。不要把密钥发送到聊天里。已有配置不必重复填写。单纯检查不会验证额度或产生生图费用。
+
+## 日常直接在 Codex 说
+
+| 想做什么 | 在同一会话里发 |
+| --- | --- |
+| 生图 | 生成一张竖版日照金山，真实摄影质感。 |
+| 复用上图 | 把刚才那张做成 3 秒短片，震撼推进，带音效。 |
+| 换一种运镜 | 用同一张原图再做一版舒缓推近，静音。 |
+| 使用已有图片 | 附上图片后说：只用这张图片做短片，不重新生图。 |
+
+没有自动选中时，在消息开头加 `$image-desk`。图片会保存到当前项目的 `output/imagegen`，MP4 到 `output/video`。技能会在对话中返回文件；预览取决于客户端的媒体支持。
+
+- **生图**：通过本机 17866 服务访问智团，消耗自己的生图额度。请求超时先核对用量，避免重复扣费。
+- **做视频**：首次需要用户同意由技能下载并校验约 39 MB 的 FFmpeg 组件；无需另外安装技能、手动下载或填写视频 API。此后复用原图在本机离线合成，不再扣生图额度。
+- **规格**：PNG、JPEG、静态 WebP，最大 24 MB 和 2500 万像素。居中裁切、单图运镜及可选合成音效；导出 3 秒、9:16、1080×1920、30 fps 的 H.264 MP4。不是原生多帧视频生成。
+
+<details>
+<summary>开发者：命令行参数</summary>
+
+在随附客户端参数中加入 `--desktop` 可逐行读取 JSON 事件。成功的文件返回 `event=media`、`kind=image|video` 和绝对路径 `path`。普通任务不打开页面；`--desktop --setup` 用于显式配置，不会创建桌面快捷方式。
 
 ### 命令行
 
@@ -45,11 +50,13 @@ $image-desk 打开生图和短片控制台。先检查视频组件，缺少时�
 
 原图和视频分别保存在当前目录的 `output/imagegen` 与 `output/video`。如果合成失败而原图已保存，直接用 `--video` 处理原图，不要重复提交付费请求。
 
+</details>
+
 ## 常见问题
 
-- 更新后看不到「制作 3 秒短片」：旧服务可能还在运行。重启电脑，再从 CC Switch 显示的新版技能目录双击「启动生图工具.cmd」。如果老快捷方式指向其他目录，应使用新版入口。
+- 更新后如果仍被引导去网页制作，检查 CC Switch 的安装目标是否为 Codex。新开会话后使用 `$image-desk` 明确选中技能。如果旧版本占用端口，可重启电脑后再试。
 - 首次安装组件需要访问 PyPI 的 files.pythonhosted.org，下载约 39 MB，预留 160 MB 空间。安装失败不影响生图。仅显式安装时下载固定的 [imageio-ffmpeg Windows x64 包](https://pypi.org/project/imageio-ffmpeg/0.8.2/)，分别校验压缩包及 FFmpeg 的 SHA-256，只提取视频程序，不运行 pip。校验值见 [motion.py](image-desk/scripts/motion.py)。不上传图片，未将 FFmpeg 打包进仓库。
-- 本地选图只发送至本机控制台。浏览器关闭后不会保留下载链接；命令行输出文件会保留。组件位于 `%LOCALAPPDATA%\ZhituanImageDesk\video`，关闭工具后可单独移除该子目录，不要删除同级密钥文件。
+- 在对话中复用原图时，技能直接读取本地文件进行合成，不再调用智团。组件位于 `%LOCALAPPDATA%\ZhituanImageDesk\video`，关闭工具后可单独移除该子目录，不要删除同级密钥文件。
 
 - 仍提示下载 Python：检查实际使用的技能目录是否有「启动生图工具.cmd」、runtime/python.exe 和 runtime/python314.zip。确认同步的是新版而非同名旧副本。旧版已保存的 ZhituanImageDesk 密钥可以沿用。
 - 运行中更新可能遇到文件占用。重启 Windows 后，先在 CC Switch 更新再打开控制台。保留已有配置，不需要改动 Codex 的对话供应商。
@@ -68,6 +75,7 @@ Windows DPAPI 将凭据保存在当前用户的 `%LOCALAPPDATA%\ZhituanImageDesk
 ```powershell
 & .\image-desk\launch.cmd --check-runtime
 & .\image-desk\runtime\python.exe -I -B -X utf8 tests/check.py
+& .\image-desk\runtime\python.exe -I -B -X utf8 tests/check_desktop.py
 & .\image-desk\runtime\python.exe -I -B -X utf8 tests/check_motion.py
 # 选做，需已安装视频组件：输出真实 MP4 并检查帧数、分辨率和音轨
 & .\image-desk\runtime\python.exe -I -B -X utf8 tests/check_motion.py --encode

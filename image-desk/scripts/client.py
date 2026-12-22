@@ -58,6 +58,20 @@ def fetch_image(item):
     raise g.Error('未收到 PNG、JPEG 或 WebP 图片。')
 
 
+def report(args, message, **fields):
+    """One UTF-8 JSON line per event in desktop mode, no prompt or credentials."""
+    if getattr(args, 'desktop', False):
+        print(json.dumps(fields, ensure_ascii=False), flush=True)
+    else:
+        print(message)
+
+
+def media(args, file, kind):
+    if not file.is_file() or not file.stat().st_size:
+        raise g.Error('没有生成有效文件，请检查项目目录。')
+    report(args, file, event='media', kind=kind, path=file.absolute().as_posix())
+
+
 def export_clip(data, args):
     clip = motion.render(data, args.motion, args.silent)
     out = Path.cwd() / 'output' / 'video'
@@ -65,7 +79,7 @@ def export_clip(data, args):
     file = out / (time.strftime('%Y%m%d-%H%M%S-') + secrets.token_hex(4) + '.mp4')
     with file.open('xb') as fp:
         fp.write(clip)
-    print(file)
+    media(args, file, 'video')
 
 
 def run(args):
@@ -74,9 +88,11 @@ def run(args):
         if getattr(args, 'install_video', False):
             motion.install()
         if not motion.ready():
-            print('视频组件未就绪。可在本机控制台点击「安装视频组件」，或确认后运行 --install-video。')
+            report(args, '视频组件未就绪。确认后运行 --install-video。',
+                   event='video_status', ready=False)
             return 3
-        print('视频组件已就绪。支持离线导出 3 秒竖屏 MP4。')
+        report(args, '视频组件已就绪。支持离线导出 3 秒竖屏 MP4。',
+               event='video_status', ready=True)
         return 0
     if getattr(args, 'video', None) is not None:
         try:
@@ -93,16 +109,17 @@ def run(args):
     start()
     if args.setup:
         g.open_page()
-        if not create_shortcut():
+        if not getattr(args, 'desktop', False) and not create_shortcut():
             print('桌面快捷方式未创建，下次仍可双击技能目录中的“启动生图工具.cmd”。')
-        print('已请求打开智团生图控制台：'+g.ROOT+'/')
+        report(args, '已请求打开智团生图控制台：'+g.ROOT+'/', event='setup', url=g.ROOT+'/')
         return 0
     cfg = g.load()
     if not g.public(cfg)['ready']:
-        print('配置待补全，请打开 '+g.ROOT+'/')
+        report(args, '配置待补全，请打开 '+g.ROOT+'/', event='image_status', ready=False)
         return 2
     if args.status:
-        print('配置已保存，本地端口 17866 在线。未调用上游。')
+        report(args, '配置已保存，本地端口 17866 在线。未调用上游。',
+               event='image_status', ready=True)
         return 0
     body = {'model':'default','prompt':args.prompt,'n':1}
     if args.size:
@@ -123,7 +140,7 @@ def run(args):
     file = out / (time.strftime('%Y%m%d-%H%M%S-') + secrets.token_hex(4)+'.'+ext)
     with file.open('xb') as fp:
         fp.write(data)
-    print(file)
+    media(args, file, 'image')
     if getattr(args, 'clip', False):
         try:
             export_clip(data, args)
@@ -135,6 +152,7 @@ def run(args):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
+    parser.add_argument('--desktop', action='store_true', help='供 Codex 对话调用，逐行返回状态和绝对路径，不创建桌面快捷方式')
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument('--setup', action='store_true')
     group.add_argument('--status', action='store_true')
