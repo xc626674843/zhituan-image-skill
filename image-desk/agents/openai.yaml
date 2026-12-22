@@ -1,6 +1,6 @@
 interface:
-  display_name: "Image Desk · 生图与短片"
-  short_description: "直接在 Codex 对话中生成图片、复用上一张图制作竖屏短片"
-  default_prompt: "使用 $image-desk 检查生图和短片功能是否就绪，只检查，不生成或扣费。"
+  display_name: "Image Desk · 智团生图与 AI 视频"
+  short_description: "用自己的智团分组在 Codex 里生图、生成 AI 视频并恢复任务"
+  default_prompt: "使用 $image-desk 检查生图和云端视频配置，查询视频分组可见模型，不提交生成任务。"
 policy:
   allow_implicit_invocation: true

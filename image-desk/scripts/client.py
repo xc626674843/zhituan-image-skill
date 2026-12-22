@@ -1,4 +1,4 @@
-"""Image gateway client and standalone local clip commands."""
+"""Image gateway, Zhituan cloud video jobs and explicit local clip commands."""
 import argparse
 import base64
 import http.client
@@ -16,6 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gateway as g
 from desktop import create_shortcut
 import motion
+import cloud_jobs
+import sqlite3
 
 
 def start():
@@ -83,6 +85,8 @@ def export_clip(data, args):
 
 
 def run(args):
+    if any(getattr(args, k, None) for k in ('cloud_status','cloud_models','cloud_video_file','jobs','resume')):
+        return cloud_jobs.run(args, report)
     # Local clips must work before configuration, even without a running gateway.
     if getattr(args, 'video_status', False) or getattr(args, 'install_video', False):
         if getattr(args, 'install_video', False):
@@ -154,6 +158,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--desktop', action='store_true', help='供 Codex 对话调用，逐行返回状态和绝对路径，不创建桌面快捷方式')
     group = parser.add_mutually_exclusive_group(required=True)
+    cloud_jobs.arguments(group, parser)
     group.add_argument('--setup', action='store_true')
     group.add_argument('--status', action='store_true')
     group.add_argument('--prompt')
@@ -167,6 +172,7 @@ if __name__ == '__main__':
     parser.add_argument('--size')
     try:
         args = parser.parse_args()
+        cloud_jobs.validate(args, parser)
         if args.clip and not (args.prompt or args.prompt_file):
             parser.error('--clip 必须与 --prompt 或 --prompt-file 搭配')
         if args.clip and not args.size:
@@ -183,5 +189,7 @@ if __name__ == '__main__':
         sys.exit(run(args))
     except (g.Error, motion.Error) as exc:
         sys.exit(str(exc))
+    except sqlite3.Error:
+        sys.exit('本地视频记录不可用，请核对任务，不要重复提交。')
     except (ValueError, OSError, http.client.HTTPException, KeyError, TypeError):
         sys.exit('请求或下载失败，请检查本机连接、图片响应及服务商记录。')

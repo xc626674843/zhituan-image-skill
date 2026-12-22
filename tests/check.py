@@ -37,6 +37,12 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
         req('/config',dict(d,base='https://example.invalid/v1'),400)
         cfg=req('/config',d);assert cfg['ready']
         assert d['key'].encode() not in g.STORE.read_bytes()
+        assert b'id="videoSecret"' in req('/') and b'id="videoMode"' in req('/')
+        video=dict(d,key='',revision=cfg['revision'],separate_video=True,video_key='mock-video-private')
+        req('/config',dict(video,video_key=''),400)
+        cfg=req('/config',video)
+        assert cfg['separate_video'] and 'mock-video-private' not in str(cfg)
+        assert 'mock-video-private' not in str(req('/config'))
         tok=req('/local-token',{})['token']; assert tok != d['key'] and tok.encode() not in g.STORE.read_bytes()
         auth={'Authorization':'Bearer '+tok}
         api='/v1/images/generations'
@@ -84,6 +90,7 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
             response.status=401;req(api,{'prompt':'x'},401,**auth)
         cfg=req('/config',dict(d,key='other-test-key',revision=cfg['revision']))
         req(api,{},401,**auth)
+        assert g.load()['video_key']=='mock-video-private'
         assert not req('/config',{'clear':True,'revision':cfg['revision']})['saved']
         assert not g.STORE.exists()
         req(api,{},401,**auth)

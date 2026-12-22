@@ -1,6 +1,6 @@
-# Image Desk · 在 Codex 对话里生图、做短片
+# Image Desk · 在 Codex 对话里生图、生成 AI 视频
 
-**CC Switch 只负责安装和更新。** 安装后在 Codex 桌面端说出想要的画面，再接着说“把刚才那张做成视频”。不需要把图片搬到另一个程序，也不需要手动运行命令。面向 Windows 10/11 x64，随技能内置 Python。本项目为第三方工具。
+**CC Switch 只负责安装和更新。** 安装后在 Codex 桌面端说出想要的画面，再接着说“把刚才那张发给智团做成 3 秒视频”。不需要把图片搬到另一个程序，也不需要手动运行命令。面向 Windows 10/11 x64，随技能内置 Python。本项目为第三方工具。
 
 ## 安装一次
 
@@ -9,25 +9,42 @@
 3. 在 Codex 新开会话，发送下面这句话。若未识别技能，重启 Codex 后再试。
 
 ```text
-$image-desk 检查生图和短片功能。没有配置时帮我打开本机密钥设置，已配置就不要打开网页。只做准备，不生成图片。
+$image-desk 检查生图和云端视频配置。未配置时帮我打开本机设置；已配置就查询视频分组可用模型。不要提交生成任务。
 ```
 
-每个人使用自己的智团生图密钥。首次需要配置时，仅在本机设置页填写；保存后回到对话。使用支持图像权限的分组，接口和模型已预设。不要把密钥发送到聊天里。已有配置不必重复填写。单纯检查不会验证额度或产生生图费用。
+每个人使用自己的智团密钥和额度。只在本机设置页输入密钥，不发给聊天或仓库。保存后回到 Codex。
+
+- 一个密钥同时有生图和视频权限：默认共用，已有智团版生图配置自动沿用。
+- 分组不同：在「云端 AI 视频」选择「独立视频分组密钥」并保存。只做视频可留空生图栏。改回共用会删除独立视频密钥，恢复历史任务需要原密钥。
+- 设置页与生图共用 127.0.0.1:17866。请勿与旧通用版 ImageDesk 同时启动；旧通用版和 ZhituanImageDesk 配置独立。视频请求由随附客户端直接向智团发起，不向持有本地生图令牌的其他应用开放。
 
 ## 日常直接在 Codex 说
 
-| 想做什么 | 在同一会话里发 |
+| 需求 | 消息示例 |
 | --- | --- |
+| 分组检查 | 查询智团视频分组模型和可用档位，只检查，不生成。 |
 | 生图 | 生成一张竖版日照金山，真实摄影质感。 |
-| 复用上图 | 把刚才那张做成 3 秒短片，震撼推进，带音效。 |
-| 换一种运镜 | 用同一张原图再做一版舒缓推近，静音。 |
-| 使用已有图片 | 附上图片后说：只用这张图片做短片，不重新生图。 |
+| 云端文生视频 | 用智团生成 3 秒横屏珠峰航拍视频，雪雾掠过镜头，日光越过山脊。 |
+| 云端图生视频 | 使用刚才那张图作为参考发给智团，生成 5 秒竖屏视频，云海翻涌。 |
+| 断点恢复 | 继续查询刚才的视频任务并下载，不重新生成。 |
+| 本地后期 | 只用这张图做本地运镜，3 秒竖屏，不上传。 |
 
-没有自动选中时，在消息开头加 `$image-desk`。图片会保存到当前项目的 `output/imagegen`，MP4 到 `output/video`。技能会在对话中返回文件；预览取决于客户端的媒体支持。
+图片保存到项目的 `output/imagegen`，视频保存到 `output/video`。未识别时在消息开头加 `$image-desk`。在同一项目、同一 Windows 用户、同一视频密钥下可查询和恢复已取得回执的任务。
 
-- **生图**：通过本机 17866 服务访问智团，消耗自己的生图额度。请求超时先核对用量，避免重复扣费。
-- **做视频**：首次需要用户同意由技能下载并校验约 39 MB 的 FFmpeg 组件；无需另外安装技能、手动下载或填写视频 API。此后复用原图在本机离线合成，不再扣生图额度。
-- **规格**：PNG、JPEG、静态 WebP，最大 24 MB 和 2500 万像素。居中裁切、单图运镜及可选合成音效；导出 3 秒、9:16、1080×1920、30 fps 的 H.264 MP4。不是原生多帧视频生成。
+### 云端视频支持范围
+
+按[智团视频工作台](https://zhituan.club/creative/video)的模型分类和调用方式实现。已用模拟服务测试，尚未做真实付费出片验证。查询的是当前密钥对应的 `GET /v1/models`，不是本机静态列表。仅显示已适配模型；清单可见不保证余额、时长、参数或实际生成权限。无匹配项时请在智团选择视频分组对应的密钥，不会自动换账户或拿本地素材代替。
+
+| 模型系列（具体 ID 取自分组） | 文生视频 | 本机单图上传 | 请求档位 |
+| --- | --- | --- | --- |
+| Muse | 是，1–10 秒 | 是 | 标准 |
+| Grok Imagine Video | 是 | 是 | 标准 |
+| Sora | 是 | 是，首帧 | 标准 |
+| Seedance（带分辨率的渠道 ID） | 是 | 否，不自动上传到公共图床 | 从模型 ID 读取 |
+
+经济、标准、旗舰分别是 480p、720p、1080p 请求档位，不是报价或质量保证。横屏 16:9 或竖屏 9:16。图生视频只读取指定的 PNG、JPEG、WebP，最大 24 MB。只从智团任务的 content 接口接收 MP4（最大 512 MB），不跟随重定向或第三方下载地址。若仅返回外链，需在智团核对任务，不要重新生成。
+
+**本地运镜不是 AI 视频。** 仅明确选择这种后期时才使用 FFmpeg 将单张图片居中裁切、推进、配可选音效，导出 3 秒 1080×1920、30 fps MP4。此模式不上传已有图片。
 
 <details>
 <summary>开发者：命令行参数</summary>
@@ -39,6 +56,14 @@ $image-desk 检查生图和短片功能。没有配置时帮我打开本机密�
 以下示例在仓库根目录执行。不同电脑独立安装组件，密钥与作品不在仓库中同步。
 
 ```powershell
+.\image-desk\launch.cmd --desktop --cloud-status
+.\image-desk\launch.cmd --desktop --cloud-models
+.\image-desk\launch.cmd --desktop --jobs
+# 以下为计费示例，将 $model 替换为分组实际提供的模型；图生视频追加 --reference $imagePath
+.\image-desk\launch.cmd --desktop --cloud-video-file $promptPath --seconds 3 --ratio 16:9 --video-model $model --wait 60
+# 用 job 事件中的本地编号恢复，仅查询和下载
+.\image-desk\launch.cmd --desktop --resume $id --wait 60
+# 以下仅用于显式本地运镜
 .\image-desk\launch.cmd --video-status
 # 仅首次、确认下载后执行
 .\image-desk\launch.cmd --install-video
@@ -48,6 +73,8 @@ $image-desk 检查生图和短片功能。没有配置时帮我打开本机密�
 .\image-desk\launch.cmd --prompt-file "D:\图片\画面描述.txt" --clip
 ```
 
+视频退出码：2 表示未配置或参数错误，4 表示等待中，5 表示无匹配视频模型。可用 `--tier economy|standard|flagship` 筛选。轮询超时后继续恢复，不要再提交。回执未知（unknown/submitting）时先核对智团记录；相同未结束请求会被拦截。
+
 原图和视频分别保存在当前目录的 `output/imagegen` 与 `output/video`。如果合成失败而原图已保存，直接用 `--video` 处理原图，不要重复提交付费请求。
 
 </details>
@@ -55,8 +82,8 @@ $image-desk 检查生图和短片功能。没有配置时帮我打开本机密�
 ## 常见问题
 
 - 更新后如果仍被引导去网页制作，检查 CC Switch 的安装目标是否为 Codex。新开会话后使用 `$image-desk` 明确选中技能。如果旧版本占用端口，可重启电脑后再试。
-- 首次安装组件需要访问 PyPI 的 files.pythonhosted.org，下载约 39 MB，预留 160 MB 空间。安装失败不影响生图。仅显式安装时下载固定的 [imageio-ffmpeg Windows x64 包](https://pypi.org/project/imageio-ffmpeg/0.8.2/)，分别校验压缩包及 FFmpeg 的 SHA-256，只提取视频程序，不运行 pip。校验值见 [motion.py](image-desk/scripts/motion.py)。不上传图片，未将 FFmpeg 打包进仓库。
-- 在对话中复用原图时，技能直接读取本地文件进行合成，不再调用智团。组件位于 `%LOCALAPPDATA%\ZhituanImageDesk\video`，关闭工具后可单独移除该子目录，不要删除同级密钥文件。
+- 仅本地运镜首次安装组件需要访问 PyPI 的 files.pythonhosted.org，下载约 39 MB，预留 160 MB 空间。安装失败不影响生图。仅显式安装时下载固定的 [imageio-ffmpeg Windows x64 包](https://pypi.org/project/imageio-ffmpeg/0.8.2/)，分别校验压缩包及 FFmpeg 的 SHA-256，只提取视频程序，不运行 pip。校验值见 [motion.py](image-desk/scripts/motion.py)。不上传图片，未将 FFmpeg 打包进仓库。
+- 仅本地运镜复用原图时不调用智团；云端图生视频会上传指定图片。组件位于 `%LOCALAPPDATA%\ZhituanImageDesk\video`，关闭工具后可单独移除该子目录，不要删除同级密钥文件。
 
 - 仍提示下载 Python：检查实际使用的技能目录是否有「启动生图工具.cmd」、runtime/python.exe 和 runtime/python314.zip。确认同步的是新版而非同名旧副本。旧版已保存的 ZhituanImageDesk 密钥可以沿用。
 - 运行中更新可能遇到文件占用。重启 Windows 后，先在 CC Switch 更新再打开控制台。保留已有配置，不需要改动 Codex 的对话供应商。
@@ -66,7 +93,7 @@ $image-desk 检查生图和短片功能。没有配置时帮我打开本机密�
 
 ## 隐私和移除
 
-Windows DPAPI 将凭据保存在当前用户的 `%LOCALAPPDATA%\ZhituanImageDesk` 下，不写入技能目录。发起生成时，密钥和描述发送到智团；下载图片链接时不向图片地址转发密钥。请仅在可信个人电脑上使用，其他本机程序可能访问本地服务。本地令牌也能消耗额度，更换密钥后需重新复制。卸载前可在页面点击清除配置，重启后移除技能和桌面快捷方式。生成的图片不会被删除。
+Windows DPAPI 将凭据保存在当前用户的 `%LOCALAPPDATA%\ZhituanImageDesk` 下，不写入技能目录。发起生成时，密钥和描述发送到智团；下载图片链接时不向图片地址转发密钥。请仅在可信个人电脑上使用，其他本机程序可能访问本地服务。本地令牌也能消耗额度，更换密钥后需重新复制。卸载前可在页面点击清除配置，重启后移除技能和桌面快捷方式。清除配置不会删除作品和任务记录。任务库 cloud-jobs.sqlite3 位于同一用户配置目录，保存模型、时长、时间、状态、任务指纹和加密回执，不保存提示词正文或源图片。移除记录将失去本地恢复能力。
 
 ## 离线自检
 
@@ -75,6 +102,7 @@ Windows DPAPI 将凭据保存在当前用户的 `%LOCALAPPDATA%\ZhituanImageDesk
 ```powershell
 & .\image-desk\launch.cmd --check-runtime
 & .\image-desk\runtime\python.exe -I -B -X utf8 tests/check.py
+& .\image-desk\runtime\python.exe -I -B -X utf8 tests/check_cloud.py
 & .\image-desk\runtime\python.exe -I -B -X utf8 tests/check_desktop.py
 & .\image-desk\runtime\python.exe -I -B -X utf8 tests/check_motion.py
 # 选做，需已安装视频组件：输出真实 MP4 并检查帧数、分辨率和音轨

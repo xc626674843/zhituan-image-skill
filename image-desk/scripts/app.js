@@ -1,6 +1,10 @@
 'use strict';
 const $ = id => document.getElementById(id);
 let config;
+$('videoMode').onchange=()=>{
+  $('videoBox').hidden=$('videoMode').value==='shared';
+  if($('videoBox').hidden) $('videoSecret').value='';
+};
 async function call(path, body) {
   const opts = body ? {method: 'POST', headers: {'X-Image-Desk':'1','Content-Type':'application/json'}, body:JSON.stringify(body)} : {};
   const response = await fetch(path, opts).catch(() => {throw Error('连接已断开，请双击桌面「智团生图工具」或技能目录的「启动生图工具.cmd」。')});
@@ -20,7 +24,12 @@ function render(c) {
   $('secret').value=''; $('secret').type='password'; $('reveal').textContent='显示'; $('reveal').setAttribute('aria-label','显示密钥');
   $('secret').placeholder=c.saved ? '已加密保存，留空沿用原密钥' : '粘贴你自己的智团 API Key';
   $('base').value=c.base; $('model').value=c.model;
-  $('clear').hidden=!c.saved; $('copyKey').disabled=!c.saved;
+  $('videoMode').value=c.separate_video?'separate':'shared';
+  $('videoMode').onchange();
+  $('videoSecret').value='';
+  $('videoSecret').placeholder=c.separate_video?'已加密保存，留空沿用':'粘贴视频分组密钥';
+  if(c.separate_video && !c.saved) $('state').textContent='仅视频已配置';
+  $('clear').hidden=!c.saved && !c.separate_video; $('copyKey').disabled=!c.saved;
   $('masked').textContent = c.saved ? 'img-••••••••••••' : '保存密钥后可用';
   $('save').disabled=false;
   $('studio').hidden=!c.ready;
@@ -39,17 +48,19 @@ async function submit(fields) {
   $('save').disabled=true;
   try {
     render(await call('/config',{...fields, revision:config.revision}));
-    if(config.ready) $('prompt').focus();
+    if(config.ready) $('msg').scrollIntoView({block:'nearest'});
     else { $('preview').removeAttribute('src'); $('download').removeAttribute('href'); $('preview').hidden=$('download').hidden=$('useResult').hidden=true; $('prompt').value=''; $('feedback').textContent=''; resetGenerated(); }
-    message(!config.saved?'已清除配置，原本地令牌已失效。':config.ready?'默认配置已保存。尚未向服务商发起请求。':'密钥已加密保存，补齐地址和模型后即可生图。');
+    message(!config.saved && !config.separate_video?'已清除配置，原本地令牌已失效。':config.ready?'默认配置已保存。尚未向服务商发起请求。':'视频密钥已加密保存，回到 Codex 检查分组。');
   } catch(e) {message(e.message,true)} finally {$('save').disabled=false}
 }
 $('settings').onsubmit=e=>{
   e.preventDefault();
   const key=$('secret').value.trim(), base=$('base').value.trim(), model=$('model').value.trim();
-  if(!key && !config.saved){message('请先粘贴服务商 API 密钥。',true);$('secret').focus();return}
+  const separate_video=$('videoMode').value==='separate';
+  if(!separate_video && config.separate_video && !confirm('保存后将删除独立视频密钥。已有任务需要原密钥才能恢复。继续？')) return;
+  if(!separate_video && !key && !config.saved){message('请先粘贴服务商 API 密钥。',true);$('secret').focus();return}
   if(base && base!==config.base && !confirm(`请确认这是你信任的服务商接口：\n${base}\n\n生图时密钥将发送到该地址。`)) return;
-  submit({key,base,model});
+  submit({key,base,model,separate_video,video_key:$('videoSecret').value.trim()});
 };
 $('clear').onclick=()=>{if(confirm('清除本地配置？所有使用本地令牌的工具都将失去访问权限。'))submit({clear:true})};
 for (const [id,get] of Object.entries({copyBase:()=>$('address').textContent,copyModel:()=>'default',copyKey:async()=>(await call('/local-token',{})).token})) {

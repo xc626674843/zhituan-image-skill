@@ -3,11 +3,11 @@
 <body>
 <header><div class="wrap bar"><div class="brand"><svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#234be3"/><path d="m5 26 9-13 5 8 4-6 8 11Z" fill="#fff"/><circle cx="24" cy="9" r="3" fill="#94f8d6"/></svg>生图控制台</div><div class="online" id="online">正在连接</div></div></header>
 <main class="wrap">
-<section class="hero"><div><p class="over">IMAGE DESK &nbsp; / &nbsp; 01</p><h1>智团生图工作台</h1><p>首次使用只需粘贴自己的智团生图密钥。图片生成使用你自己的智团额度。</p></div>
+<section class="hero"><div><p class="over">IMAGE DESK &nbsp; / &nbsp; 01</p><h1>智团图像与视频设置</h1><p>在这里保存个人分组密钥，回到 Codex 对话生成。云端任务使用你的智团额度。</p></div>
 <svg viewBox="0 0 340 150" aria-hidden="true"><defs><linearGradient id="ridge" x2="1" y2="0.5"><stop stop-color="#899fff"/><stop offset="1" stop-color="#3458f1"/></linearGradient></defs><g fill="none" stroke="#cbd5f7"><ellipse cx="194" cy="81" rx="136" ry="44" transform="rotate(-16 194 81)"/><circle cx="210" cy="78" r="68"/></g><circle cx="211" cy="65" r="36" fill="#ffbc71"/><path d="M9 128 117 45 160 78 204 55 310 128Z" fill="#b1bffe"/><path d="m59 128 110-63 51 33 43-41 75 71Z" fill="url(#ridge)"/><path d="m104 128 95-42 43 20 31-15 65 37Z" fill="#18369c"/><path d="m89 15 3 11 10 3-10 3-3 10-3-10-10-3 10-3Z" fill="#3458f1"/></svg></section>
 <nav class="jump" aria-label="工作台快捷入口">
   <a href="#settings">填写智团密钥</a>
-  <a href="#motion">制作 3 秒短片 ↘</a>
+  <a href="#motion">本地运镜（非 AI 视频）↘</a>
 </nav>
 <section id="studio" class="panel" hidden>
 <div class="head"><h2>生成图片</h2><span class="badge">每次 1 张</span></div>
@@ -15,13 +15,18 @@
 <div class="actions"><select id="size" aria-label="画面尺寸"><option value="1024x1024">方图 · 1:1</option><option value="1024x1536">竖图 · 2:3</option><option value="1536x1024">横图 · 3:2</option></select><button id="draw" class="primary">生成一张 · 消耗智团额度</button></div>
 <p id="feedback" role="status"></p>
 <a id="download" hidden>下载原图 ↓</a>
-<button type="button" id="useResult" hidden>用这张图做短片 →</button>
+<button type="button" id="useResult" hidden>用这张图做本地运镜 →</button>
 <img id="preview" hidden alt="生成结果">
 </section><div class="grid">
 <form class="panel" id="settings" autocomplete="off"><div class="head"><h2>我的智团密钥</h2><span class="badge" id="state">读取中</span></div>
-<label for="secret">API 密钥 <small id="keyHint">仅保存在本机</small></label>
+<label for="secret">生图 / 共用密钥 <small id="keyHint">仅保存在本机</small></label>
 <div class="secret"><input id="secret" type="password" autocomplete="new-password" placeholder="粘贴自己的智团 API Key" maxlength="4096" spellcheck="false" autofocus><button id="reveal" type="button" aria-label="显示密钥">显示</button></div>
-<label for="base">接口地址 <span>Base URL</span></label><input type="url" id="base" readonly placeholder="https://你的服务商域名/v1" spellcheck="false" maxlength="1024"><p class="note">已预设智团官方接口，密钥仅在生成时发送至智团。</p>
+<label for="videoMode">云端 AI 视频</label>
+<select id="videoMode"><option value="shared">共用生图密钥</option><option value="separate">独立视频分组密钥</option></select>
+<div id="videoBox" hidden><label for="videoSecret">视频 API 密钥</label>
+<input type="password" id="videoSecret" autocomplete="new-password" maxlength="4096" spellcheck="false"></div>
+<p class="note">只用视频可选独立密钥并留空生图栏。保存为共用会清除独立视频密钥。保存后在 Codex 说「检查智团视频分组」。</p>
+<label for="base">接口地址 <span>Base URL</span></label><input type="url" id="base" readonly placeholder="https://你的服务商域名/v1" spellcheck="false" maxlength="1024"><p class="note">已预设智团官方接口，模型检查及任务请求只向智团发送对应密钥。</p>
 <label for="model">默认模型 <span>Model ID</span></label><input id="model" readonly placeholder="填写服务商提供的生图模型 ID" spellcheck="false" maxlength="180">
 <p class="tip" id="tip">请使用有图像权限的智团密钥。</p>
 <div class="actions"><button type="submit" class="primary" id="save" disabled>保存为默认配置</button><button type="button" class="danger" id="clear" hidden>清除配置</button></div>
@@ -40,7 +45,7 @@
       <video id="clipPlayer" hidden controls playsinline aria-label="导出的短片"></video>
     </div>
     <div class="clip-tools">
-      <div class="head"><h2>图片做短片</h2><span class="badge ok">本机制作 · 不扣额度</span></div>
+      <div class="head"><h2>本地图片运镜</h2><span class="badge ok">本机制作 · 不扣额度</span></div>
       <p class="desc">3 秒竖屏 MP4 · 1080 × 1920 · 30 帧/秒<br>单张图片居中裁切并添加运镜，图片不发往智团。无需密钥。</p>
       <div class="clip-row">
         <input type="file" id="clipInput" accept="image/png,image/jpeg,image/webp" hidden>

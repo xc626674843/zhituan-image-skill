@@ -57,6 +57,7 @@ def load():
 
 def public(c):
     return dict(base=c['base'], model=c['model'], saved=bool(c['key']),
+                separate_video=bool(c.get('video_key')),
                 ready=bool(c['key'] and c['base'] and c['model']), revision=c['revision'])
 
 
@@ -94,12 +95,27 @@ def save(d):
         if not key and old['base'] and old['base'] != base:
             raise Error('更换接口地址时，请重新输入对应的密钥。')
         key = key or old['key']
-        if not (8 <= len(key) <= 4096 and key.isascii() and key.isprintable() and ' ' not in key):
-            raise Error('请输入完整的 API 密钥，不含 Bearer 前缀或空格。')
-        if key in base or key in model or key == old['token']:
-            raise Error('请将服务商密钥只填入 API 密钥栏。')
-        c = dict(base=base, model=model, key=key, token=old['token'] if old['key']==key else 'img-'+secrets.token_urlsafe(32),
-                 revision=secrets.token_hex(16))
+        # Old clients can still rotate the image key without changing video settings.
+        separate = d.get('separate_video', bool(old.get('video_key')))
+        if type(separate) is not bool or not isinstance(d.get('video_key', ''), str):
+            raise Error('请检查视频密钥设置。')
+        video_key = d.get('video_key', '').strip()
+        if not separate and video_key:
+            raise Error('请先选择独立视频密钥。')
+        if separate:
+            video_key = video_key or old.get('video_key', '')
+            if not video_key:
+                raise Error('请填写视频分组的密钥。')
+        elif not key:
+            raise Error('请填写共用密钥。')
+        for secret in filter(None, (key, video_key)):
+            if not (8 <= len(secret) <= 4096 and secret.isascii() and secret.isprintable() and ' ' not in secret):
+                raise Error('请输入完整的 API 密钥，不含 Bearer 前缀或空格。')
+            if secret in base or secret in model or secret == old['token']:
+                raise Error('请将服务商密钥只填入 API 密钥栏。')
+        token = old['token'] if old['key'] == key else 'img-' + secrets.token_urlsafe(32)
+        c = dict(base=base, model=model, key=key, token=token if key else '',
+                 video_key=video_key, revision=secrets.token_hex(16))
         STORE.parent.mkdir(parents=True, exist_ok=True)
         encrypted = dpapi(json.dumps(c).encode(), True)
         with tempfile.NamedTemporaryFile(dir=STORE.parent, delete=False) as f:
@@ -178,7 +194,7 @@ class Handler(BaseHTTPRequestHandler):
                 name, mime = assets[self.path]
                 return self.send((HOME / name).read_bytes(), mime=mime)
             if self.path == '/health':
-                return self.send({'service':'zhituan-desk','version':1})
+                return self.send({'service':'zhituan-desk','version':2})
             if self.path == '/config':
                 return self.send(public(load()))
             if self.path == '/video/status':
@@ -270,7 +286,7 @@ def running():
     conn = http.client.HTTPConnection(HOST, PORT, timeout=2)
     try:
         conn.request('GET', '/health')
-        return json.loads(conn.getresponse().read(300)) == {'service':'zhituan-desk','version':1}
+        return json.loads(conn.getresponse().read(300)) == {'service':'zhituan-desk','version':2}
     except (ValueError, OSError, http.client.HTTPException):
         return False
     finally:
