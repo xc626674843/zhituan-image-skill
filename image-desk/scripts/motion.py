@@ -105,6 +105,72 @@ def image_type(data):
     raise Error('请选择 PNG、JPEG 或静态 WebP 图片。')
 
 
+def _decode(data, codec, options):
+    if not ready():
+        raise Error('请先确认安装视频组件，以便检查图片和导出 MP4。', 409)
+    cmd = [str(EXE), '-nostdin', '-v', 'error', '-xerror', '-max_alloc', '268435456',
+           '-protocol_whitelist', 'pipe', '-max_pixels', '25000000']
+    if codec == 'gif':
+        cmd += ['-f', 'gif', '-ignore_loop', '1']
+    else:
+        cmd += ['-f', 'image2pipe', '-c:v', codec]
+    try:
+        result = subprocess.run(cmd + ['-i','pipe:0','-an'] + options, input=data,
+                                capture_output=True, timeout=90, creationflags=subprocess.CREATE_NO_WINDOW)
+    except (OSError, subprocess.TimeoutExpired):
+        raise Error('图片解码或转码超时，或组件不可用。') from None
+    if result.returncode or result.stderr:
+        raise Error('图片不完整、尺寸超限或转码失败。')
+    return result.stdout
+
+
+def validate_still(data):
+    codec = image_type(data)
+    if ((codec == 'png' and (not data.endswith(b'IEND\xaeB\x60\x82') or b'acTL' in data[:1024]))
+            or (codec == 'mjpeg' and not data.endswith(b'\xff\xd9'))
+            or (codec == 'webp' and (len(data) != int.from_bytes(data[4:8],'little') + 8
+                                     or b'ANIM' in data[:64]))):
+        raise Error('请使用完整的静态图片。')
+    result = _decode(data, codec, ['-frames:v','1','-f','framehash','pipe:1'])
+    if not any(x.startswith(b'0,') for x in result.splitlines()):
+        raise Error('未解码出完整的参考图，未提交。')
+    return 'jpeg' if codec == 'mjpeg' else codec
+
+
+def inspect_gif(data):
+    if (not 14 <= len(data) <= 64*1024*1024 or data[:6] not in (b'GIF87a',b'GIF89a')
+            or not data.endswith(b';')):
+        raise Error('需要完整的 GIF 动图。')
+    width, height = struct.unpack_from('<HH', data, 6)
+    if not (1 <= width <= 4096 and 1 <= height <= 4096 and width*height <= 6000000):
+        raise Error('GIF 尺寸无效或超限。')
+    result = _decode(data, 'gif', ['-frames:v','65','-fps_mode','passthrough',
+                                  '-enc_time_base','1:100','-f','framehash','pipe:1'])
+    rows = [x.split(b',') for x in result.splitlines() if x.startswith(b'0,')]
+    distinct = len({r[-1].strip() for r in rows})
+    if len(rows) > 64 or distinct < 2:
+        raise Error('GIF 超过 64 帧或没有至少两帧不同画面，不使用静图代替。')
+    ms = 10 * (int(rows[-1][2]) + int(rows[-1][3]))
+    if not 0 < ms <= 60000:
+        raise Error('GIF 时间轴异常。')
+    return dict(frames=len(rows), distinct=distinct, gif_ms=ms, width=width, height=height)
+
+
+def convert_gif(data, info, seconds):
+    # Preserve relative delays, normalizing playback time only. No generated motion.
+    with job(), tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp)/'animated.mp4'
+        vf = (f'settb=1/10000,setpts=(PTS-STARTPTS)*{seconds*1000}/{info["gif_ms"]},'
+              'pad=ceil(iw/2)*2:ceil(ih/2)*2,setsar=1,'
+              f'tpad=stop_mode=clone:stop_duration={seconds},fps=30')
+        _decode(data, 'gif', ['-vf',vf,'-frames:v',str(seconds*30),'-c:v','libx264',
+                '-threads','4','-preset','veryfast','-pix_fmt','yuv420p','-crf','16',
+                '-movflags','+faststart','-map_metadata','-1','-n',str(out)])
+        if not out.is_file() or not 0 < out.stat().st_size <= MAX_OUTPUT:
+            raise Error('MP4 导出失败或文件过大。')
+        return out.read_bytes()
+
+
 def soundtrack(path, impact):
     """Stereo wind, an airy swell and (for the punch-in) a decaying low drum."""
     rng = random.Random(8848)

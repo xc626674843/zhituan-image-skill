@@ -1,5 +1,6 @@
 """Local image configuration and OpenAI-compatible non-streaming generation gateway."""
 import argparse
+import base64
 import ctypes as ct
 import hmac
 import http.client
@@ -166,6 +167,68 @@ def generate(c, body):
         con.close()
 
 
+ANIMATION_MODEL = 'gpt-image-2.6'
+ANIMATION_PATH = '/v1/images/animation'
+ANIMATION_SIZES = ('auto', '1024x1024', '1024x1536', '1536x1024')
+
+
+def animate(c, request):
+    """One synchronous Images call. Never use the video group or retry without input."""
+    if c['base'] != 'https://zhituan.club/v1' or not c['key']:
+        raise Error('请先配置智团图片密钥。', 409)
+    prompt, mode = request.get('prompt'), request.get('mode')
+    frames, seconds, size = (request.get(k) for k in ('frames', 'seconds', 'size'))
+    if (not isinstance(prompt, str) or not 1 <= len(prompt.strip()) <= 12000
+            or type(seconds) is not int or not 1 <= seconds <= 6
+            or type(frames) is not int or not 2 <= frames <= min(30, seconds * 20)
+            or size not in ANIMATION_SIZES or mode not in ('text', 'edit')
+            or ('image' in request) != (mode == 'edit')):
+        raise Error('请检查动画模式、图片、提示词、尺寸、帧数和时长。')
+    fields = dict(model=ANIMATION_MODEL, output_format='gif', n=1, size=size,
+                  frame_count=frames, frame_duration_ms=round(seconds*1000/frames),
+                  prompt='Create a single continuous animated GIF, not a grid or storyboard. '
+                         + ('Animate the supplied image, preserving its subject. ' if mode == 'edit' else '')
+                         + prompt.strip())
+    if not motion.ready():
+        raise Error('请先安装视频组件，用于验证动图和转码。未提交。', 409)
+    if mode == 'edit':
+        if not isinstance(request['image'], str):
+            raise Error('缺少动画原图。')
+        image = base64.b64decode(request['image'], validate=True)
+        ext = motion.validate_still(image)
+        boundary = secrets.token_hex(24)
+        body = b''.join((f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'
+                         ).encode() for k,v in fields.items())
+        body += (f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="input.{ext}"\r\n'
+                 f'Content-Type: image/{ext}\r\n\r\n').encode() + image + f'\r\n--{boundary}--\r\n'.encode()
+        mime = 'multipart/form-data; boundary=' + boundary
+        path = '/v1/images/edits'
+    else:
+        body, mime, path = json.dumps(fields).encode(), 'application/json', '/v1/images/generations'
+    conn = http.client.HTTPSConnection('zhituan.club', timeout=360)
+    try:
+        conn.request('POST', path, body, {'Authorization':'Bearer '+c['key'], 'Content-Type':mime})
+        res = conn.getresponse()
+        if res.status != 200:
+            raise Error(f'智团动画 HTTP {res.status}，请核对图片分组及 GIF 参数。未重试。', 502)
+        data = res.read(MAX_RESULT+1)
+        if len(data) > MAX_RESULT or c['key'].encode() in data:
+            raise Error('动画响应异常，已拦截。请核对用量。', 502)
+        if not data.startswith((b'GIF87a',b'GIF89a')):
+            items = json.loads(data)['data']
+            if not isinstance(items,list) or len(items) != 1:
+                raise ValueError
+            data = base64.b64decode(items[0]['b64_json'].split(',')[-1], validate=True)
+        if not data.startswith((b'GIF87a',b'GIF89a')) or c['key'].encode() in data:
+            raise Error('智团未返回有效 GIF，未转为静图运镜。请先核对用量。', 502)
+        return dict(gif=base64.b64encode(data).decode('ascii'))
+    except (ValueError, KeyError, IndexError, AttributeError, TypeError, OSError,
+            http.client.HTTPException, RecursionError):
+        raise Error('智团动画超时或未返回内嵌 GIF。请核对用量，不要重复提交。', 502) from None
+    finally:
+        conn.close()
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
@@ -228,7 +291,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != 'POST' or self.headers.get_content_type() != 'application/json':
             raise Error('请提交 JSON。', 415)
         length = int(self.headers.get('Content-Length','0'))
-        if not 0 < length <= 512*1024:
+        limit = 33*1024*1024 if self.path == ANIMATION_PATH else 512*1024
+        if not 0 < length <= limit:
             raise Error('请求大小不正确。', 413)
         d = json.loads(self.rfile.read(length))
         if not isinstance(d,dict):
@@ -258,6 +322,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({'token':load()['token']})
         if self.path == '/v1/images/generations':
             return self.send(generate(c,d))
+        if self.path == ANIMATION_PATH:
+            if not VIDEO_UPLOAD.acquire(blocking=False):
+                raise Error('已有动画任务，未重复提交。', 409)
+            try:
+                return self.send(animate(c,d))
+            finally:
+                VIDEO_UPLOAD.release()
         raise Error('路径不存在。', 404)
 
     def handle_request(self):

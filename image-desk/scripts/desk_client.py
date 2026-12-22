@@ -84,7 +84,84 @@ def export_clip(data, args):
     media(args, file, 'video')
 
 
+def animation_request(args, seconds):
+    edit = args.animate_image is not None
+    prompt_path = args.animation_prompt if edit else args.animate_text
+    prompt = prompt_path.read_text(encoding='utf-8-sig').strip()
+    if not 1 <= len(prompt) <= 12000:
+        raise g.Error('请使用 1 到 12000 字的动画描述。')
+    body = dict(mode='edit' if edit else 'text', prompt=prompt,
+                frames=args.gif_frames or 5*seconds, size=args.gif_size or 'auto', seconds=seconds)
+    if edit:
+        if not args.animate_image.is_file():
+            raise g.Error('找不到要做动画的图片，未提交。')
+        with args.animate_image.open('rb') as f:
+            data = f.read(motion.MAX_INPUT+1)
+        motion.image_type(data)
+        body['image'] = base64.b64encode(data).decode('ascii')
+    start()
+    cfg = g.load()
+    if not g.public(cfg)['ready']:
+        raise g.Error('需要配置智团图片密钥；不会使用视频密钥。')
+    con = http.client.HTTPConnection(g.HOST, g.PORT, timeout=470)
+    try:
+        con.request('POST',g.ANIMATION_PATH,json.dumps(body).encode(),
+                    {'Authorization':'Bearer '+cfg['token'],'Content-Type':'application/json'})
+        res = con.getresponse()
+        if res.status == 404:
+            raise g.Error('当前 17866 服务未加载动画接口，请正常重启新版 Image Desk 后再试。')
+        result = json.loads(res.read(90*1024*1024))
+        if res.status != 200:
+            raise g.Error(result['error']['message'])
+        return base64.b64decode(result['gif'],validate=True)
+    except (ValueError, OSError, KeyError, TypeError, http.client.HTTPException):
+        raise g.Error('动画响应异常，未重试。请先核对智团用量。') from None
+    finally:
+        con.close()
+
+
+def animation(args):
+    if not motion.ready():
+        report(args, '请先安装动画验证和转码组件。未提交。',event='video_status',ready=False)
+        return 3
+    seconds = args.gif_seconds or 3
+    local = args.gif_to_mp4 is not None
+    if local:
+        with args.gif_to_mp4.open('rb') as f:
+            data = f.read(g.MAX_RESULT+1)
+    else:
+        data = animation_request(args, seconds)
+    try:
+        info = motion.inspect_gif(data)
+    except motion.Error as exc:
+        if local:
+            raise
+        raise g.Error(f'{exc} 智团已响应，请核对用量，未重试。') from None
+    out = Path.cwd()/'output'/'video'
+    out.mkdir(parents=True, exist_ok=True)
+    stem = 'animation-' + secrets.token_hex(8)
+    meta = dict(source='local-gif' if local else 'zhituan-images', **info)
+    if not local:
+        meta.update(requested_model=g.ANIMATION_MODEL, mode='edit' if args.animate_image else 'text',
+                    requested_frames=args.gif_frames or 5*seconds, requested_size=args.gif_size or 'auto')
+        gif = out/(stem+'.gif')
+        with gif.open('xb') as f:
+            f.write(data)
+        report(args,gif,event='media',kind='gif',path=gif.as_posix(),**meta)
+    try:
+        mp4 = out/(stem+'.mp4')
+        clip = motion.convert_gif(data, info, seconds)
+        with mp4.open('xb') as f:
+            f.write(clip)
+    except (motion.Error, OSError) as exc:
+        raise g.Error('请保留原 GIF，仅用 --gif-to-mp4 重新转码，不要重复提交。') from exc
+    report(args,mp4,event='media',kind='video',path=mp4.as_posix(),seconds=seconds,**meta)
+    return 0
+
+
 def run(args):
+    if any(getattr(args,k,None) for k in ('animate_image','animate_text','gif_to_mp4')):
+        return animation(args)
     if any(getattr(args, k, None) for k in ('cloud_status','cloud_models','cloud_video_file','jobs','resume')):
         return cloud_jobs.run(args, report)
     # Local clips must work before configuration, even without a running gateway.
@@ -159,6 +236,13 @@ if __name__ == '__main__':
     parser.add_argument('--desktop', action='store_true', help='供 Codex 对话调用，逐行返回状态和绝对路径，不创建桌面快捷方式')
     group = parser.add_mutually_exclusive_group(required=True)
     cloud_jobs.arguments(group, parser)
+    group.add_argument('--animate-image', type=Path, help='智团图片编辑：原图转 GIF 和 MP4')
+    group.add_argument('--animate-text', type=Path, help='智团图片生成：从描述文件请求 GIF 和 MP4')
+    group.add_argument('--gif-to-mp4', type=Path, help='只验证并转码已有 GIF，不调用智团')
+    parser.add_argument('--animation-prompt', type=Path, help='图生动画描述文件')
+    parser.add_argument('--gif-frames', type=int)
+    parser.add_argument('--gif-size', choices=g.ANIMATION_SIZES)
+    parser.add_argument('--gif-seconds', type=int, choices=range(1,7))
     group.add_argument('--setup', action='store_true')
     group.add_argument('--status', action='store_true')
     group.add_argument('--prompt')
@@ -173,6 +257,13 @@ if __name__ == '__main__':
     try:
         args = parser.parse_args()
         cloud_jobs.validate(args, parser)
+        if bool(args.animate_image) != bool(args.animation_prompt):
+            parser.error('--animate-image 必须和 --animation-prompt 同时使用')
+        if not (args.animate_image or args.animate_text):
+            if args.gif_frames is not None or args.gif_size or (args.gif_seconds and not args.gif_to_mp4):
+                parser.error('帧数和尺寸限动画请求，时长限动画或 GIF 转码')
+        if args.gif_frames is not None and not 2 <= args.gif_frames <= min(30,20*(args.gif_seconds or 3)):
+            parser.error('请求 2–30 帧，且每秒不超过 20 帧')
         if args.clip and not (args.prompt or args.prompt_file):
             parser.error('--clip 必须与 --prompt 或 --prompt-file 搭配')
         if args.clip and not args.size:

@@ -21,6 +21,7 @@
 <form class="panel" id="settings" autocomplete="off"><div class="head"><h2>我的智团密钥</h2><span class="badge" id="state">读取中</span></div>
 <label for="secret">生图 / 共用密钥 <small id="keyHint">仅保存在本机</small></label>
 <div class="secret"><input id="secret" type="password" autocomplete="new-password" placeholder="粘贴自己的智团 API Key" maxlength="4096" spellcheck="false" autofocus><button id="reveal" type="button" aria-label="显示密钥">显示</button></div>
+<p class="note">做动图只需生图密钥和视频组件。在 Codex 说「用图片分组让这张图动起来，导出 3 秒 GIF 和 MP4」。下方独立视频密钥仅用于原生视频。</p>
 <label for="videoMode">云端 AI 视频</label>
 <select id="videoMode"><option value="shared">共用生图密钥</option><option value="separate">独立视频分组密钥</option></select>
 <div id="videoBox" hidden><label for="videoSecret">视频 API 密钥</label>
