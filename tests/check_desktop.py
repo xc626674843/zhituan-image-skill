@@ -57,6 +57,29 @@ with tempfile.TemporaryDirectory() as tmp, chdir(tmp), \
         cfg = dict(base='https://zhituan.club/v1',model='gpt-image-2',key='',token='',revision='')
         config.return_value = cfg
         assert call(2,status=True) == dict(event='image_status',ready=False)
+        with patch.object(g, 'open_page') as first, patch.object(motion, 'install') as install:
+            with redirect_stdout(io.StringIO()) as pending:
+                assert client.prepare(SimpleNamespace(prepare='image',desktop=True), timeout=0)==2
+            assert json.loads(pending.getvalue().splitlines()[-1])['reason']=='missing_image_key'
+            def finish_setup(*, first_use):
+                assert first_use
+                cfg.update(key='demo-private',token='demo-token')
+            first.side_effect=finish_setup
+            with redirect_stdout(io.StringIO()) as initial:
+                assert client.run(SimpleNamespace(prepare='image',desktop=True))==0
+            events=[json.loads(s) for s in initial.getvalue().splitlines()]
+            assert [e['event'] for e in events]==['setup','prepare'] and events[-1]['ready']
+            assert 'demo-' not in initial.getvalue()
+            first.reset_mock()
+            assert call(prepare='image')['ready']
+            with patch.object(motion, 'ready', return_value=False):
+                assert call(3,prepare='animation')['reason']=='missing_converter'
+            with patch.object(motion, 'ready', return_value=True):
+                assert call(prepare='animation')['ready']
+            first.assert_not_called()
+            install.assert_not_called()
+            upstream.assert_not_called()
+            cfg.update(key='',token='')
         cfg['video_key'] = 'demo-private'
         with patch.object(motion, 'ready', return_value=False):
             state = call(2, animation_status=True)
@@ -106,4 +129,4 @@ with tempfile.TemporaryDirectory() as tmp, chdir(tmp), \
     finally:
         server.shutdown()
         thread.join()
-print('PASS DESKTOP IMAGE REUSE MP4 ONE_MOCK_REQUEST NO_BROWSER NO_SHORTCUT ANIMATION_PREFLIGHT LEGACY_PORT')
+print('PASS DESKTOP IMAGE REUSE MP4 ONE_MOCK_REQUEST NO_SHORTCUT ANIMATION_PREFLIGHT LEGACY_PORT FIRST_USE TIMEOUT NO_REOPEN')

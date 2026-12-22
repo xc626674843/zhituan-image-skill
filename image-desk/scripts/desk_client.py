@@ -88,8 +88,7 @@ def export_clip(data, args):
     media(args, file, 'video')
 
 
-def animation_status(args):
-    start()
+def has_animation_route():
     conn = http.client.HTTPConnection(g.HOST, g.PORT, timeout=3)
     try:
         conn.request('GET', '/animation/status')
@@ -100,8 +99,43 @@ def animation_status(args):
         supported = False
     finally:
         conn.close()
+    return supported
+
+
+def image_ready(cfg):
+    return bool(g.public(cfg)['ready'] and cfg['token'] and cfg['base'] == 'https://zhituan.club/v1')
+
+
+def prepare(args, timeout=180):
+    """First-use handoff for an explicit creation request. Never generates or installs."""
+    start()
+    animation = args.prepare == 'animation'
+    if animation and not has_animation_route():
+        raise g.Error('17866 未加载动画接口，请正常重启后先启动新版智团技能。')
+    if not image_ready(g.load()):
+        g.open_page(first_use=True)
+        report(args, '请在本机页面保存图片密钥，最多等待 3 分钟。', event='setup',
+               url=g.ROOT+'/#first-use', wait_seconds=timeout)
+        deadline = time.monotonic() + timeout
+        while not image_ready(g.load()):
+            if time.monotonic() >= deadline:
+                report(args, '等待超时，未提交生成。', event='prepare', ready=False, reason='missing_image_key')
+                return 2
+            time.sleep(1)
+        if not g.running():
+            raise g.Error('本机服务已断开，未提交生成。')
+    if animation and not motion.ready():
+        report(args, '请先确认安装约 39 MB 转码组件。', event='prepare', ready=False, reason='missing_converter')
+        return 3
+    report(args, '本机配置就绪，未提交生成。', event='prepare', ready=True, mode=args.prepare)
+    return 0
+
+
+def animation_status(args):
+    start()
+    supported = has_animation_route()
     cfg = g.load()
-    configured = bool(g.public(cfg)['ready'] and cfg['token'] and cfg['base'] == 'https://zhituan.club/v1')
+    configured = image_ready(cfg)
     component = motion.ready()
     if not supported:
         code, msg = 1, '17866 未确认新版动画接口，请正常重启后先启动新版智团技能。'
@@ -193,6 +227,8 @@ def animation(args):
 
 
 def run(args):
+    if getattr(args, 'prepare', None):
+        return prepare(args)
     if getattr(args, 'animation_status', False):
         return animation_status(args)
     if any(getattr(args,k,None) for k in ('animate_image','animate_text','gif_to_mp4')):
@@ -271,6 +307,7 @@ if __name__ == '__main__':
     parser.add_argument('--desktop', action='store_true', help='供 Codex 对话调用，逐行返回状态和绝对路径，不创建桌面快捷方式')
     group = parser.add_mutually_exclusive_group(required=True)
     cloud_jobs.arguments(group, parser)
+    group.add_argument('--prepare', choices=('image','animation'), help='创作前检查；仅缺图片密钥时打开本机页并等待保存')
     group.add_argument('--animation-status', action='store_true', help='仅检查本机图片密钥、动画接口和转码组件')
     group.add_argument('--animate-image', type=Path, help='智团图片编辑：原图转 GIF 和 MP4')
     group.add_argument('--animate-text', type=Path, help='智团图片生成：从描述文件请求 GIF 和 MP4')

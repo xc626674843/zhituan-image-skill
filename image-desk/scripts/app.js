@@ -1,5 +1,6 @@
 'use strict';
 const $ = id => document.getElementById(id);
+const firstUse = location.hash==='#first-use';
 let config;
 $('videoMode').onchange=()=>{
   $('videoBox').hidden=$('videoMode').value==='shared';
@@ -15,6 +16,7 @@ async function call(path, body) {
 function message(text, error=false) {
   $('msg').className = error ? 'error' : 'ok';
   $('msg').textContent = text;
+  $('msg').scrollIntoView({block:'nearest'});
 }
 function render(c) {
   config = c;
@@ -43,13 +45,32 @@ $('reveal').onclick=()=>{
   $('reveal').setAttribute('aria-label', $('reveal').textContent+'密钥');
 };
 async function submit(fields) {
-  $('save').disabled=true;
+  if($('save').disabled) return;
+  const inputs=['save','clear','draw','secret','videoMode','videoSecret'];
+  for(const id of inputs) $(id).disabled=true;
+  $('msg').className='';
+  $('msg').textContent='正在保存并回读本机配置…';
   try {
-    render(await call('/config',{...fields, revision:config.revision}));
-    if(config.ready) $('msg').scrollIntoView({block:'nearest'});
-    else { $('preview').removeAttribute('src'); $('download').removeAttribute('href'); $('preview').hidden=$('download').hidden=$('useResult').hidden=true; $('prompt').value=''; $('feedback').textContent=''; resetGenerated(); }
-    message(!config.saved && !config.separate_video?'已清除配置，原本地令牌已失效。':config.ready?'图片密钥已保存。回到 Codex 说「已保存，检查动画配置」。尚未请求智团。':'已保存原生视频密钥。默认短片仍需图片密钥。');
-  } catch(e) {message(e.message,true)} finally {$('save').disabled=false}
+    const result=await call('/config',{...fields, revision:config.revision});
+    const current=await call('/config');
+    if(result.revision!==current.revision || result.ready!==current.ready ||
+       result.separate_video!==current.separate_video || (fields.key && !current.ready) ||
+       (fields.clear && (current.saved || current.separate_video))) {
+      throw Error('保存后的配置与回读结果不一致，请刷新页面核对。');
+    }
+    render(current);
+    if(!config.ready) { $('preview').removeAttribute('src'); $('download').removeAttribute('href'); $('preview').hidden=$('download').hidden=$('useResult').hidden=true; $('prompt').value=''; $('feedback').textContent=''; resetGenerated(); }
+    if(!config.saved && !config.separate_video) message('已清除配置，原本地令牌已失效。');
+    else if(!config.ready) message('已保存原生视频密钥。默认短片仍需图片密钥。');
+    else message('图片密钥已保存，本机回读通过。尚未验证智团权限。'+
+      (firstUse?'请回到 Codex 查看进度。如果等待已超时，请说「继续刚才的创作」。':'请回到 Codex 说「已保存，检查动画配置」。'));
+  } catch(e) {
+    $('state').textContent='保存未确认';
+    $('state').className='badge error';
+    message(e.message,true);
+  } finally {
+    for(const id of inputs) $(id).disabled=false;
+  }
 }
 $('settings').onsubmit=e=>{
   e.preventDefault();
@@ -67,7 +88,15 @@ for (const [id,get] of Object.entries({copyBase:()=>$('address').textContent,cop
     catch(e) {message('复制失败，请允许本机页面访问剪贴板。',true)}
   };
 }
-call('/config').then(render).catch(e=>{$('online').textContent='连接异常';message(e.message,true)});
+call('/config').then(c=>{
+  render(c);
+  if(c.ready) $('msg').textContent='已读取本机图片配置。更换密钥后请重新保存。';
+  else if(firstUse) $('msg').textContent='首次使用只需保存一次。Codex 最多等候 3 分钟，保存后可继续刚才的创作，生成会使用你的智团额度。';
+}).catch(e=>{
+  $('online').textContent='配置读取异常';
+  $('state').textContent='读取失败';
+  message(e.message,true);
+});
 $('draw').onclick=async()=>{
   const prompt=$('prompt').value.trim(), status=$('feedback');
   if(!prompt){status.textContent='请先填写画面描述。';$('prompt').focus();return}

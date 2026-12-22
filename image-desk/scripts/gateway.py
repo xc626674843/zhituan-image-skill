@@ -36,24 +36,72 @@ class Blob(ct.Structure):
     _fields_ = [('size', ct.c_uint32), ('data', ct.c_void_p)]
 
 
-def dpapi(data, encrypt):
+def win_code(code):
+    return f'（Windows 错误 0x{code & 0xffffffff:08X}）' if code else ''
+
+
+def dpapi(data, encrypt, *, verifying=False):
     raw = ct.create_string_buffer(data)
     src, dst = Blob(len(data), ct.addressof(raw)), Blob()
-    lib = ct.windll.crypt32
-    fn = lib.CryptProtectData if encrypt else lib.CryptUnprotectData
-    if not fn(ct.byref(src), None, None, None, None, 1, ct.byref(dst)):
-        raise Error('Windows 加密存储不可用，请使用保存密钥时的 Windows 账户。', 500)
     try:
+        lib = ct.WinDLL('crypt32.dll', use_last_error=True, winmode=0x800)
+        fn = lib.CryptProtectData if encrypt else lib.CryptUnprotectData
+        ct.set_last_error(0)
+        if not fn(ct.byref(src), None, None, None, None, 1, ct.byref(dst)):
+            code = win_code(ct.get_last_error())
+            if encrypt:
+                raise Error(f'Windows 本机加密失败{code}，未写入密钥。请重新登录日常 Windows 账户，'
+                            '从技能目录双击「启动生图工具.cmd」后重试。无需更换 API 密钥。', 500)
+            if verifying:
+                raise Error(f'新配置解密验证失败{code}，未替换原配置。请检查 Windows 用户配置文件。', 500)
+            raise Error(f'已有配置解密失败{code}。请用原 Windows 账户登录；不要删除原配置。', 500)
         return ct.string_at(dst.data, dst.size)
     finally:
-        ct.memset(dst.data, 0, dst.size)
-        ct.windll.kernel32.LocalFree(ct.c_void_p(dst.data))
+        ct.memset(raw, 0, ct.sizeof(raw))
+        if dst.data:
+            ct.memset(dst.data, 0, dst.size)
+            ct.windll.kernel32.LocalFree(ct.c_void_p(dst.data))
 
 
 def load():
-    if not STORE.exists():
+    try:
+        data = STORE.read_bytes()
+    except FileNotFoundError:
         return dict(key='', base='https://zhituan.club/v1', model='gpt-image-2', token='', revision='')
-    return json.loads(dpapi(STORE.read_bytes(), False))
+    except OSError as exc:
+        code = win_code(getattr(exc, 'winerror', None))
+        raise Error(f'读取本机配置失败{code}。请检查当前账户的文件权限。', 500) from None
+    return json.loads(dpapi(data, False))
+
+
+def store_verified(c):
+    # Verify the protected bytes from disk before replacing an existing key.
+    data = json.dumps(c).encode()
+    encrypted = dpapi(data, True)
+    tmp = None
+    try:
+        STORE.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=STORE.parent, delete=False) as f:
+            tmp = Path(f.name)
+            f.write(encrypted)
+        if not hmac.compare_digest(dpapi(tmp.read_bytes(), False, verifying=True), data):
+            raise Error('新配置回读不一致，未替换原配置。请检查磁盘。', 500)
+        os.replace(tmp, STORE)
+        tmp = None
+    except OSError as exc:
+        code = win_code(getattr(exc, 'winerror', None))
+        raise Error(f'写入本机配置失败{code}。请检查当前账户的文件权限和磁盘空间。', 500) from None
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+    try:
+        saved = load()
+    except (Error, ValueError) as exc:
+        reason = str(exc) if isinstance(exc, Error) else '配置格式异常。'
+        raise Error('已写入但回读失败，请刷新页面核对。' + reason, 500) from None
+    if saved != c:
+        raise Error('写入后配置不一致，请刷新页面确认状态。', 409)
+    return public(saved)
 
 
 def public(c):
@@ -117,15 +165,7 @@ def save(d):
         token = old['token'] if old['key'] == key else 'img-' + secrets.token_urlsafe(32)
         c = dict(base=base, model=model, key=key, token=token if key else '',
                  video_key=video_key, revision=secrets.token_hex(16))
-        STORE.parent.mkdir(parents=True, exist_ok=True)
-        encrypted = dpapi(json.dumps(c).encode(), True)
-        with tempfile.NamedTemporaryFile(dir=STORE.parent, delete=False) as f:
-            f.write(encrypted)
-        try:
-            os.replace(f.name, STORE)
-        finally:
-            Path(f.name).unlink(missing_ok=True)
-        return public(c)
+        return store_verified(c)
 
 
 def generate(c, body):
@@ -375,13 +415,14 @@ def running():
     return service() == HEALTH
 
 
-def open_page():
+def open_page(*, first_use=False):
     import subprocess
+    url = ROOT + ('/#first-use' if first_use else '/')
     chrome = Path(os.environ['ProgramFiles'])/'Google/Chrome/Application/chrome.exe'
     if chrome.is_file():
-        subprocess.Popen([str(chrome), ROOT+'/'])
+        subprocess.Popen([str(chrome), url])
     else:
-        os.startfile(ROOT+'/')
+        os.startfile(url)
 
 
 if __name__ == '__main__':

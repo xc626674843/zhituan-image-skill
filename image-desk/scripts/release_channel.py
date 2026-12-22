@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 
 BUNDLE = Path(__file__).resolve().parent
-BUILD = 102
+BUILD = 103
 PRODUCT = 'xc626674843/zhituan-image-skill/runtime-v1'
 FILES = ('desk_client.py', 'gateway.py', 'cloud_jobs.py', 'zhituan_video.py',
          'motion.py', 'desktop.py', 'app.js', 'index.html', 'style.css')

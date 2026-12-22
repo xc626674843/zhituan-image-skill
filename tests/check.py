@@ -27,6 +27,7 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
         assert req('/animation/status') == {'path':'/v1/images/animation','model':'gpt-image-2.6'}
         html = req('/').decode('utf8')
         assert 'GPT 图像全能组' in html and html.index('id="secret"') < html.index('<details>') < html.index('id="videoMode"')
+        assert html.index('id="secret"') < html.index('id="save"') < html.index('id="msg"') < html.index('<details>')
         req('/config',{},403,Origin='https://example.invalid')
         req('/config',None,403,Host='attacker.invalid')
         info=req('/config')
@@ -38,7 +39,34 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
             assert client.run(SimpleNamespace(setup=False,status=True))==2
         d=dict(key='test-key-123456',base=info['base'],model=info['model'],revision='')
         req('/config',dict(d,base='https://example.invalid/v1'),400)
+        def fail_protect(*_):
+            g.ct.set_last_error(5)
+            return 0
+        with patch.object(g.ct,'WinDLL') as dll:
+            dll.return_value.CryptProtectData.side_effect = fail_protect
+            failure=req('/config',d,500)['error']['message']
+            assert '本机加密失败' in failure and '0x00000005' in failure
+            assert not g.STORE.exists()
+        with patch.object(g.os,'replace',side_effect=PermissionError()):
+            assert '写入本机配置失败' in req('/config',d,500)['error']['message']
+            assert not g.STORE.exists()
+        with patch.object(g, 'load', side_effect=[g.load(), g.Error('模拟读取失败',500)]):
+            assert '已写入但回读失败' in req('/config',d,500)['error']['message']
+        assert req('/config')['ready']
+        g.STORE.unlink()
         cfg=req('/config',d);assert cfg['ready']
+        assert req('/config')==cfg
+        original = g.STORE.read_bytes()
+        with patch.object(g.ct,'WinDLL') as dll:
+            dll.return_value.CryptUnprotectData.side_effect = fail_protect
+            assert '已有配置解密失败' in req('/config',status=500)['error']['message']
+        real = g.dpapi
+        def mismatch(data, encrypt, *, verifying=False):
+            return b'wrong' if verifying else real(data,encrypt)
+        with patch.object(g,'dpapi',side_effect=mismatch):
+            change=dict(d,revision=cfg['revision'],key='different-test-key')
+            assert '未替换原配置' in req('/config',change,500)['error']['message']
+        assert g.STORE.read_bytes()==original and list(Path(tmp).iterdir())==[g.STORE]
         assert d['key'].encode() not in g.STORE.read_bytes()
         assert b'id="videoSecret"' in req('/') and b'id="videoMode"' in req('/')
         video=dict(d,key='',revision=cfg['revision'],separate_video=True,video_key='mock-video-private')
@@ -97,6 +125,6 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
         assert not req('/config',{'clear':True,'revision':cfg['revision']})['saved']
         assert not g.STORE.exists()
         req(api,{},401,**auth)
-        print('PASS SETUP DPAPI AUTH GPT_IMAGE_2 CLI_PNG WEB_PNG ROTATE CLEAR')
+        print('PASS SETUP DPAPI AUTH GPT_IMAGE_2 CLI_PNG WEB_PNG ROTATE CLEAR WINERROR VERIFY_READBACK KEEP_OLD')
     finally:
         srv.shutdown(); srv.server_close(); t.join()

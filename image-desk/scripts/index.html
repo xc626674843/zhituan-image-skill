@@ -21,6 +21,8 @@
 <form class="panel" id="settings" autocomplete="off"><div class="head"><h2>我的智团密钥</h2><span class="badge" id="state">读取中</span></div>
 <label for="secret">GPT 图像全能组 · 图片 API 密钥 <small id="keyHint">仅保存在本机</small></label>
 <div class="secret"><input id="secret" type="password" autocomplete="new-password" placeholder="粘贴自己的智团 API Key" maxlength="4096" spellcheck="false" autofocus><button id="reveal" type="button" aria-label="显示密钥">显示</button></div>
+<div class="actions"><button type="submit" class="primary" id="save" disabled>保存并验证本机配置</button><button type="button" class="danger" id="clear" hidden>清除配置</button></div>
+<p id="msg" role="status" aria-live="polite">点击保存或按回车，看到「已配置」后再回到 Codex。</p>
 <p class="note">文字或参考图都用这把密钥请求 gpt-image-2.6，使用你的图片额度。不需要视频密钥，也不切换分组。</p>
 <p class="note" id="converterState" role="status">正在检查本机转码组件…</p>
 <details><summary>高级设置 · 原生视频接口（普通短片无需设置）</summary>
@@ -35,8 +37,7 @@
 <label for="model">静态生图模型 <span>Model ID</span></label><input id="model" readonly spellcheck="false" maxlength="180">
 </details>
 <p class="tip" id="tip">请使用有图像权限的智团密钥。</p>
-<div class="actions"><button type="submit" class="primary" id="save" disabled>保存为默认配置</button><button type="button" class="danger" id="clear" hidden>清除配置</button></div>
-<p id="msg" role="status" aria-live="polite"></p></form>
+</form>
 <aside><section class="panel"><div class="head"><h2>保存后，回到 Codex</h2></div>
 <p class="desc">首次按提示安装转码组件。然后直接描述画面，或附上要做成动画的图片。</p>
 <p class="tip">做一段 3 秒短片：阳光越过雪峰，云海缓缓翻涌。</p>

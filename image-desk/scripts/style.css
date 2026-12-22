@@ -29,3 +29,7 @@
 details{margin:16px 0;color:#465677;font-size:14px}
 summary{cursor:pointer;line-height:1.6;font-weight:600}
 summary:focus-visible{outline:2px solid #234be3;outline-offset:3px}
+#settings .actions{margin-top:12px;flex-wrap:wrap}
+#settings #msg{line-height:1.65;overflow-wrap:anywhere}
+#settings #msg.error{background:#fff2f2;border-left:3px solid #b52a40;padding:10px 12px}
+#settings #msg.ok{background:#e7f6f3;padding:10px 12px;border-radius:8px}
