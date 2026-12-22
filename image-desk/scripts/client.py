@@ -1,4 +1,4 @@
-"""Command line client: start the gateway on demand and generate one picture."""
+"""Image gateway client and standalone local clip commands."""
 import argparse
 import base64
 import http.client
@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gateway as g
 from desktop import create_shortcut
+import motion
 
 
 def start():
@@ -57,7 +58,38 @@ def fetch_image(item):
     raise g.Error('未收到 PNG、JPEG 或 WebP 图片。')
 
 
+def export_clip(data, args):
+    clip = motion.render(data, args.motion, args.silent)
+    out = Path.cwd() / 'output' / 'video'
+    out.mkdir(parents=True, exist_ok=True)
+    file = out / (time.strftime('%Y%m%d-%H%M%S-') + secrets.token_hex(4) + '.mp4')
+    with file.open('xb') as fp:
+        fp.write(clip)
+    print(file)
+
+
 def run(args):
+    # Local clips must work before configuration, even without a running gateway.
+    if getattr(args, 'video_status', False) or getattr(args, 'install_video', False):
+        if getattr(args, 'install_video', False):
+            motion.install()
+        if not motion.ready():
+            print('视频组件未就绪。可在本机控制台点击「安装视频组件」，或确认后运行 --install-video。')
+            return 3
+        print('视频组件已就绪。支持离线导出 3 秒竖屏 MP4。')
+        return 0
+    if getattr(args, 'video', None) is not None:
+        try:
+            if not args.video.is_file():
+                raise motion.Error('请选择一张本地图片文件。')
+            with args.video.open('rb') as f:
+                data = f.read(motion.MAX_INPUT + 1)
+            export_clip(data, args)
+        except OSError:
+            raise motion.Error('请检查源图、输出目录权限和可用空间。') from None
+        return 0
+    if getattr(args, 'clip', False) and not motion.ready():
+        raise motion.Error('视频组件未就绪，请先运行 --install-video。未发起生图请求。')
     start()
     if args.setup:
         g.open_page()
@@ -92,6 +124,12 @@ def run(args):
     with file.open('xb') as fp:
         fp.write(data)
     print(file)
+    if getattr(args, 'clip', False):
+        try:
+            export_clip(data, args)
+        except (motion.Error, OSError) as exc:
+            reason = str(exc) if isinstance(exc, motion.Error) else '请检查输出目录权限与空间。'
+            raise motion.Error('原图已保存。'+reason+' 只需用 --video 处理原图，不要重复生图。') from None
     return 0
 
 
@@ -102,15 +140,30 @@ if __name__ == '__main__':
     group.add_argument('--status', action='store_true')
     group.add_argument('--prompt')
     group.add_argument('--prompt-file', type=Path)
+    group.add_argument('--video-status', action='store_true', help='只检查本地视频组件')
+    group.add_argument('--install-video', action='store_true', help='从 PyPI 下载并校验视频组件')
+    group.add_argument('--video', type=Path, help='将一张本地图片导出为 3 秒竖屏 MP4')
+    parser.add_argument('--clip', action='store_true', help='生成一张付费图片并在本地制作短片')
+    parser.add_argument('--motion', choices=('impact', 'gentle'))
+    parser.add_argument('--silent', action='store_true')
     parser.add_argument('--size')
     try:
         args = parser.parse_args()
+        if args.clip and not (args.prompt or args.prompt_file):
+            parser.error('--clip 必须与 --prompt 或 --prompt-file 搭配')
+        if args.clip and not args.size:
+            args.size = '1024x1536'
+        if not (args.video or args.clip) and (args.motion or args.silent):
+            parser.error('--motion 和 --silent 仅限 --video 或 --clip 使用')
+        if args.size and not (args.prompt or args.prompt_file):
+            parser.error('--size 仅限生图使用')
+        args.motion = args.motion or 'impact'
         if args.prompt_file:
             args.prompt = args.prompt_file.read_text(encoding='utf-8-sig').strip()
             if not args.prompt:
                 raise g.Error('提示词文件为空。')
         sys.exit(run(args))
-    except g.Error as exc:
+    except (g.Error, motion.Error) as exc:
         sys.exit(str(exc))
     except (ValueError, OSError, http.client.HTTPException, KeyError, TypeError):
         sys.exit('请求或下载失败，请检查本机连接、图片响应及服务商记录。')

@@ -58,6 +58,28 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
             result=req('/draw',dict(revision=cfg['revision'],prompt='湖面',size='1024x1536'))
             assert result==dict(ext='png',data=png)
             assert upstream.call_args.args[0]=='zhituan.club'
+            # A failed local video export must never retry a paid image.
+            clip_args = SimpleNamespace(setup=False, status=False, clip=True,
+                                        motion='impact', silent=False, size='1024x1536',
+                                        prompt='晨光')
+            count = remote.request.call_count
+            with patch.object(client.motion, 'ready', return_value=False):
+                try:
+                    client.run(clip_args)
+                    raise AssertionError('missing preflight')
+                except client.motion.Error:
+                    assert remote.request.call_count == count
+            failure = client.motion.Error('模拟导出失败')
+            with patch.object(client.motion, 'ready', return_value=True), \
+                    patch.object(client.motion, 'render', side_effect=failure), \
+                    contextlib.redirect_stdout(io.StringIO()) as clip_output:
+                try:
+                    client.run(clip_args)
+                    raise AssertionError('video failure was ignored')
+                except client.motion.Error as exc:
+                    assert '--video' in str(exc)
+            assert remote.request.call_count == count + 1
+            assert Path(clip_output.getvalue().strip()).read_bytes()==base64.b64decode(png)
             response.status=302;req(api,{'prompt':'x'},502,**auth)
             response.status=401;req(api,{'prompt':'x'},401,**auth)
         cfg=req('/config',dict(d,key='other-test-key',revision=cfg['revision']))

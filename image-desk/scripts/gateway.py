@@ -18,8 +18,10 @@ HOST, PORT = '127.0.0.1', 17866
 ROOT = f'http://{HOST}:{PORT}'
 HOME = Path(__file__).resolve().parent
 sys.path.insert(0, str(HOME))
+import motion
 STORE = Path(os.environ['LOCALAPPDATA']) / 'ZhituanImageDesk' / 'default.dpapi'
 LOCK = threading.Lock()
+VIDEO_UPLOAD = threading.BoundedSemaphore(1)
 MAX_RESULT = 64 * 1024 * 1024
 
 
@@ -155,11 +157,11 @@ class Handler(BaseHTTPRequestHandler):
     def send(self, obj, status=200, mime='application/json'):
         data = obj if isinstance(obj, bytes) else json.dumps(obj, ensure_ascii=False).encode()
         self.send_response(status)
-        self.send_header('Content-Type', mime+'; charset=utf-8')
+        self.send_header('Content-Type', mime if mime == 'video/mp4' else mime+'; charset=utf-8')
         self.send_header('Cache-Control','no-store')
         self.send_header('X-Content-Type-Options','nosniff')
         self.send_header('Referrer-Policy','no-referrer')
-        self.send_header('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'")
+        self.send_header('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'")
         self.send_header('Content-Length', str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -179,6 +181,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({'service':'zhituan-desk','version':1})
             if self.path == '/config':
                 return self.send(public(load()))
+            if self.path == '/video/status':
+                return self.send({'ready': motion.ready()})
         if self.path.startswith('/v1/'):
             c = load()
             if not c['token'] or not hmac.compare_digest(self.headers.get('Authorization','').encode(), ('Bearer '+c['token']).encode()):
@@ -188,6 +192,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(dict(object='list', data=models))
         elif self.headers.get('Sec-Fetch-Site') != 'same-origin' or self.headers.get('Origin') != origin or self.headers.get('X-Image-Desk') != '1':
             raise Error('请从本机控制台操作。', 403)
+        if self.path == '/video/render' and self.command == 'POST':
+            if self.headers.get_content_type() != 'application/octet-stream':
+                raise Error('请选择本机图片。', 415)
+            size = int(self.headers.get('Content-Length','0'))
+            if not 0 < size <= motion.MAX_INPUT:
+                raise Error('请选择 24 MB 以内的图片。', 413)
+            if not VIDEO_UPLOAD.acquire(blocking=False):
+                raise Error('本机正在导出其他短片，请稍后再试。', 409)
+            try:
+                data = self.rfile.read(size)
+                if len(data) != size:
+                    raise Error('图片传输不完整。')
+                style = self.headers.get('X-Motion', 'impact')
+                silent = self.headers.get('X-Silent', '0') == '1'
+                return self.send(motion.render(data, style, silent), mime='video/mp4')
+            finally:
+                VIDEO_UPLOAD.release()
         if self.command != 'POST' or self.headers.get_content_type() != 'application/json':
             raise Error('请提交 JSON。', 415)
         length = int(self.headers.get('Content-Length','0'))
@@ -196,6 +217,11 @@ class Handler(BaseHTTPRequestHandler):
         d = json.loads(self.rfile.read(length))
         if not isinstance(d,dict):
             raise Error('请提交 JSON 对象。')
+        if self.path == '/video/install':
+            if d != {'confirm': 'download-ffmpeg'}:
+                raise Error('请先确认下载视频组件。')
+            motion.install()
+            return self.send({'ready': motion.ready()})
         if self.path == '/config':
             return self.send(save(d))
         if self.path == '/draw':
@@ -221,7 +247,7 @@ class Handler(BaseHTTPRequestHandler):
     def handle_request(self):
         try:
             self.route()
-        except Error as e:
+        except (Error, motion.Error) as e:
             self.send({'error':{'message':str(e)}},e.status)
         except (ValueError, RecursionError):
             self.send({'error':{'message':'数据格式无效。'}},400)

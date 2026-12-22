@@ -24,6 +24,9 @@ function render(c) {
   $('masked').textContent = c.saved ? 'img-••••••••••••' : '保存密钥后可用';
   $('save').disabled=false;
   $('studio').hidden=!c.ready;
+  const settings=$('settings').closest('.grid');
+  if(c.ready) settings.before($('motion'));
+  else settings.after($('motion'));
   $('tip').textContent = c.ready ? '更换密钥会刷新本地令牌，其他工具需重新复制令牌。' : '请使用支持 gpt-image-2 的图像分组密钥。仅保存不会扣费。';
 }
 $('reveal').onclick=()=>{
@@ -37,7 +40,7 @@ async function submit(fields) {
   try {
     render(await call('/config',{...fields, revision:config.revision}));
     if(config.ready) $('prompt').focus();
-    else { $('preview').removeAttribute('src'); $('download').removeAttribute('href'); $('preview').hidden=$('download').hidden=true; $('prompt').value=''; $('feedback').textContent=''; }
+    else { $('preview').removeAttribute('src'); $('download').removeAttribute('href'); $('preview').hidden=$('download').hidden=$('useResult').hidden=true; $('prompt').value=''; $('feedback').textContent=''; resetGenerated(); }
     message(!config.saved?'已清除配置，原本地令牌已失效。':config.ready?'默认配置已保存。尚未向服务商发起请求。':'密钥已加密保存，补齐地址和模型后即可生图。');
   } catch(e) {message(e.message,true)} finally {$('save').disabled=false}
 }
@@ -66,8 +69,117 @@ $('draw').onclick=async()=>{
     const result=await call('/draw',{prompt,size:$('size').value,revision:config.revision});
     const url='data:image/'+(result.ext==='jpg'?'jpeg':result.ext)+';base64,'+result.data;
     $('preview').src=url; $('download').href=url; $('download').download='zhituan-'+Date.now()+'.'+result.ext;
-    $('preview').hidden=$('download').hidden=false;
+    $('preview').hidden=$('download').hidden=$('useResult').hidden=false;
+    generated=result;
     status.textContent='生成成功。关闭页面前请下载保存。';
   }catch(e){status.textContent=e.message+' 请先检查智团用量，避免重复扣费。'}
   finally{$('save').disabled=$('clear').disabled=$('draw').disabled=false}
 };
+let generated, source, sourceURL, videoURL, fromDraw=false, videoReady=false, busy=false;
+let selection=0;
+function clipMessage(text, error=false) {
+  $('clipMessage').className=error?'note error':'note';
+  $('clipMessage').textContent=text;
+}
+function controls() {
+  $('installVideo').hidden=videoReady;
+  $('renderVideo').hidden=!videoReady;
+  $('renderVideo').disabled=busy || !source;
+  for(const id of ['installVideo','chooseClip','useResult','motionStyle','clipAudio']){
+    $(id).disabled=busy;
+  }
+}
+function resetVideo() {
+  $('clipPlayer').pause();
+  $('clipPlayer').removeAttribute('src');
+  $('clipPlayer').load();
+  $('clipPlayer').hidden=$('saveVideo').hidden=true;
+  $('saveVideo').removeAttribute('href');
+  if(videoURL) URL.revokeObjectURL(videoURL);
+  videoURL=null;
+}
+function setSource(blob, name, isDraw) {
+  if(busy) return;
+  if(blob && blob.size>24*1024*1024) {
+    clipMessage('图片超过 24 MB，请选择较小的图片。',true);
+    return;
+  }
+  selection++;
+  resetVideo();
+  if(sourceURL) URL.revokeObjectURL(sourceURL);
+  source=blob;
+  sourceURL=blob?URL.createObjectURL(blob):null;
+  fromDraw=isDraw;
+  $('clipName').textContent=name;
+  $('clipEmpty').hidden=!!source;
+  $('clipSource').hidden=!source;
+  if(source) $('clipSource').src=sourceURL;
+  else $('clipSource').removeAttribute('src');
+  clipMessage(videoReady?'构图以居中裁切为准，重要内容请放在画面中央。':'首次使用需单独安装视频组件，不影响生图。');
+  controls();
+}
+function resetGenerated() {
+  generated=null;
+  if(fromDraw){
+    busy=false;
+    setSource(null,'PNG、JPG、WebP · 最大 24 MB',false);
+  }
+}
+$('chooseClip').onclick=()=>$('clipInput').click();
+$('clipInput').onchange=()=>{
+  const file=$('clipInput').files[0];
+  if(file) setSource(file,file.name,false);
+  $('clipInput').value='';
+};
+$('useResult').onclick=()=>{
+  if(!generated) return;
+  const bytes=Uint8Array.from(atob(generated.data), ch=>ch.charCodeAt(0));
+  const mime=generated.ext==='jpg'?'jpeg':generated.ext;
+  setSource(new Blob([bytes],{type:'image/'+mime}),'本次生成的图片',true);
+  $('motion').scrollIntoView({block:'center'});
+};
+$('installVideo').onclick=async()=>{
+  if(busy || !confirm('从 PyPI 下载约 39 MB 的 FFmpeg 组件？校验通过后保存在当前用户目录。不安装系统软件，不上传图片。')) return;
+  busy=true; controls();
+  clipMessage('正在下载并校验组件，请不要重复点击…');
+  try {
+    videoReady=(await call('/video/install',{confirm:'download-ffmpeg'})).ready;
+    if(!videoReady) throw Error('视频组件校验未通过。');
+    clipMessage('视频组件已就绪，今后可离线制作。');
+  } catch(e) {clipMessage(e.message,true)}
+  finally {busy=false; controls()}
+};
+$('renderVideo').onclick=async()=>{
+  if(!source || !videoReady || busy) return;
+  const ticket=selection;
+  busy=true; controls();
+  clipMessage('正在本机制作，请保持页面打开…');
+  try {
+    const resp=await fetch('/video/render',{method:'POST',body:source,headers:{
+      'Content-Type':'application/octet-stream','X-Image-Desk':'1',
+      'X-Motion':$('motionStyle').value,'X-Silent':$('clipAudio').checked?'0':'1'
+    }});
+    if(!resp.ok) {
+      if(resp.status===409) videoReady=(await call('/video/status')).ready;
+      throw Error((await resp.json()).error.message);
+    }
+    const mp4=await resp.blob();
+    if(!mp4.size || mp4.type!=='video/mp4') throw Error('未收到有效短片，请更新技能。');
+    if(ticket!==selection) return;
+    resetVideo();
+    videoURL=URL.createObjectURL(mp4);
+    $('clipPlayer').src=videoURL;
+    $('clipPlayer').hidden=$('saveVideo').hidden=false;
+    $('clipSource').hidden=true;
+    $('saveVideo').href=videoURL;
+    $('saveVideo').download='image-desk-'+Date.now()+'.mp4';
+    clipMessage('短片已完成，关闭页面或换图前请下载。');
+  } catch(e) {
+    if(ticket===selection) clipMessage(e instanceof TypeError?'本地服务已断开，请重新打开控制台。':e.message,true);
+  } finally {busy=false; controls()}
+};
+call('/video/status').then(status=>{
+  videoReady=status.ready;
+  controls();
+  clipMessage(videoReady?'组件已就绪，选一张图片开始制作。':'首次使用需单独安装视频组件，不影响生图。');
+}).catch(()=>clipMessage('请检查本机服务，更新后请重启电脑并使用新版启动器。',true));

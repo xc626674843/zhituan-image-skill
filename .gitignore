@@ -5,5 +5,9 @@ __pycache__/
 *.key
 *.log
 output/
+*.whl
+*.mp4
+*.wav
+ffmpeg*.exe
 .venv/
 runtime/
