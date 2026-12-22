@@ -1,6 +1,6 @@
 # Image Desk · 在 Codex 对话里生图、生成 AI 视频
 
-**CC Switch 只负责安装和更新。** 安装后在 Codex 桌面端说出想要的画面，再接着说“把刚才那张发给智团做成 3 秒视频”。不需要把图片搬到另一个程序，也不需要手动运行命令。面向 Windows 10/11 x64，随技能内置 Python。本项目为第三方工具。
+**CC Switch 负责首次安装和基础包更新；运行模块可选自动更新。** 安装后在 Codex 桌面端说出想要的画面，再接着说“把刚才那张发给智团做成 3 秒视频”。不需要把图片搬到另一个程序，也不需要手动运行命令。面向 Windows 10/11 x64，随技能内置 Python。本项目为第三方工具。
 
 ## 安装一次
 
@@ -17,6 +17,36 @@ $image-desk 检查生图和云端视频配置。未配置时帮我打开本机�
 - 一个密钥同时有生图和视频权限：默认共用，已有智团版生图配置自动沿用。
 - 分组不同：在「云端 AI 视频」选择「独立视频分组密钥」并保存。只做视频可留空生图栏。改回共用会删除独立视频密钥，恢复历史任务需要原密钥。
 - 设置页与生图共用 127.0.0.1:17866。请勿与旧通用版 ImageDesk 同时启动；旧通用版和 ZhituanImageDesk 配置独立。视频请求由随附客户端直接向智团发起，不向持有本地生图令牌的其他应用开放。
+
+## 自动更新 · 只需每位用户授权一次
+
+旧版用户先在 CC Switch 更新一次 `image-desk` 并新开 Codex 会话。然后直接发送：
+
+```text
+$image-desk 我同意开启 Image Desk 自动更新。请开启并确认开关；只检查设置，不生成图片或视频。
+```
+
+默认关闭。启用后，每个 Windows 用户每 24 小时首次正常调用时，客户端访问本仓库的 GitHub Raw 签名清单。没有后台常驻更新器或定时任务。不会把智团密钥、提示词、图片或项目路径发给更新源。无网络或验证失败继续使用原版；失败也会间隔 24 小时再自动检查。
+
+- **问版本**：“查看 Image Desk 自动更新状态和当前版本。” 只读远端检查可说“检查有没有新版，不安装”。
+- **停用**：“关闭 Image Desk 自动更新。” 保留当前版本。**回退**：“回退上一个 Image Desk 运行版本并暂停更新。” 仅可回退独立运行模块，最低为当前安装包。在更高版本发布前不会自动重新安装刚回退的版本。
+- **更新内容**：生图、云视频、任务管理、本地运镜及设置页。已启动的本地服务在下次正常启动时才加载新版，不强制关闭进程。技能说明、启动器、验签公钥、更新器和 Python 仍由 CC Switch 更新。
+- **存储**：`%LOCALAPPDATA%\ZhituanImageDesk\updates-v1`。下载到临时目录，使用内置公钥验证 ECDSA P-256 签名、逐文件核对 SHA-256 后运行隔离启动测试，通过后原子切换，保留旧版本。启动前再次验证；内容损坏或未捕获异常时回退，不自动重放生成请求。更新不会迁移密钥、修改任务库或作品。
+- **命令**：随附客户端单独使用 `--update-status`、`--auto-update on`、`--auto-update off`、`--check-update` 或 `--rollback-update`。更新可产生独立的 `event=update` 事件，客户端应继续读取媒体事件。
+
+### 维护者发布流程
+
+仅推送普通源码不会让已安装客户端自动执行新代码。变更运行模块时，递增 `image-desk/scripts/release_channel.py` 的 BUILD，保持启动协议和密钥/任务数据向后兼容。审查并提交代码，运行原有测试。只在持有原 Windows CNG 签名密钥的发布账户中执行：
+
+```powershell
+python -B -X utf8 tools/sign_release.py --reviewed-commit (git rev-parse HEAD)
+.\image-desk\runtime\python.exe -I -B -X utf8 tests/check_updates.py
+git add releases/channel-v1.json
+git commit -m "Publish signed runtime channel"
+git push origin HEAD:main
+```
+
+以上命令逐条执行，任一步失败即停止发布。清单固定到已审查源提交，不要在签名后压缩合并或改写该提交。私钥不进仓库；更换签名密钥须先通过 CC Switch 分发新公钥及新通道。签名账户丢失时按此方式换代。
 
 ## 日常直接在 Codex 说
 
@@ -103,6 +133,7 @@ Windows DPAPI 将凭据保存在当前用户的 `%LOCALAPPDATA%\ZhituanImageDesk
 & .\image-desk\launch.cmd --check-runtime
 & .\image-desk\runtime\python.exe -I -B -X utf8 tests/check.py
 & .\image-desk\runtime\python.exe -I -B -X utf8 tests/check_cloud.py
+& .\image-desk\runtime\python.exe -I -B -X utf8 tests/check_updates.py
 & .\image-desk\runtime\python.exe -I -B -X utf8 tests/check_desktop.py
 & .\image-desk\runtime\python.exe -I -B -X utf8 tests/check_motion.py
 # 选做，需已安装视频组件：输出真实 MP4 并检查帧数、分辨率和音轨

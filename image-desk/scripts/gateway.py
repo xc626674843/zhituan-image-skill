@@ -242,7 +242,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(save(d))
         if self.path == '/draw':
             import base64
-            from client import fetch_image
+            from desk_client import fetch_image
             c = load()
             if d.get('revision') != c['revision']:
                 raise Error('配置已更新，请刷新页面。', 409)

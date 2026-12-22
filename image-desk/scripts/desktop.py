@@ -24,7 +24,7 @@ if ($w.CreateShortcut($link).TargetPath -ne $env:IMAGE_DESK_ENTRY) { exit 4 }
 
 
 def create_shortcut(directory=None):
-    entry = Path(__file__).resolve().parents[1] / '启动生图工具.cmd'
+    entry = Path(os.environ.get('IMAGE_DESK_ROOT', Path(__file__).resolve().parents[1])) / '启动生图工具.cmd'
     if not entry.is_file():
         return False
     env = dict(os.environ, IMAGE_DESK_ENTRY=str(entry),

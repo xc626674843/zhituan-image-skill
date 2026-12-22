@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'image-desk' / 'scripts'))
 import gateway as g
-import client
+import desk_client as client
 
 with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
     g.STORE = Path(tmp) / 'test.dpapi'
