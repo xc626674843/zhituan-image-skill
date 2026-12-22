@@ -1,19 +1,19 @@
 {
   "release": {
-    "build": 100,
-    "commit": "3acce9f3a1d227e81c776bacc3ff900487e9c88a",
+    "build": 101,
+    "commit": "26af26ca418dbcf1317ca66df48a59c3b2c4e275",
     "files": {
       "app.js": "3a807424fe703c4db7785539fd7267c10956dc6d2c0fe99eb62e8ee0d287db4b",
       "cloud_jobs.py": "d38768a20d32789ba34367702923c6e6ed3e72c29ef4fa79a0ab6856df05396a",
-      "desk_client.py": "d1ee76564971f836e8217f24b0e641da9a751493966e2718b6d85ab24a288ace",
+      "desk_client.py": "85a80a9f8d633bb181b56717f10ad7f4a1f3ce746157d516b61a45db0720a8ad",
       "desktop.py": "07c28326de67c3c90dc5acaa3110c4dd734d8bc8d2235b659dcb541960b25be8",
-      "gateway.py": "6eb4df38c1d6f6eff4f447d8b9c09ce0dfca82d46b3eba1548a83019b1cc83c9",
-      "index.html": "1ba2cd33032ae879b01defd60bbb77e4dc691b744a9f0301b58a21bd9afabe44",
-      "motion.py": "9e0e03660fd74a3388cd51d5a87b9c5f2b956acf0c00ec7c78c49cdefb40eacd",
+      "gateway.py": "870605bc01cd1352d5085420aabc75c372946ffb3b022969895395c9fb6076c4",
+      "index.html": "19c860caf3bdd19930e780daa8cd520bac652a94ed2c8abbb33ea7355d4342fe",
+      "motion.py": "b66be11ab823c43a9ab89fb3dd0c7851a29e4071ca1bde61072b0ab92085f02e",
       "style.css": "cc91162ddfca6609b171f7b27ec17415b00203b5bbac7a682e286d7db7e48ae9",
       "zhituan_video.py": "65ee55ae399bdaeeb2a71b730f6135864304b4819a78609defe7fd26e3731080"
     },
     "product": "xc626674843/zhituan-image-skill/runtime-v1"
   },
-  "signature": "1BA305E4DF29CF7B4A3E32E60BEA2ACC399E4AA5FEBE64BB3A7CA16DBCDEFD1C6E752399781A6285E91C53EB932880B42FEA40F1BD319F093DA2C2B054728226"
+  "signature": "EFA10FCC566100F0230794D9A47D54AFB3FC2251F97F157F65984DD768A3220FABD4F69C02F10CD0F27C13C26707EE2A8D74E8B572F6E288BA3C713BA790DA38"
 }
