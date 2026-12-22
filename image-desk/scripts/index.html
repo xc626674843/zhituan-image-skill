@@ -3,7 +3,7 @@
 <body>
 <header><div class="wrap bar"><div class="brand"><svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#234be3"/><path d="m5 26 9-13 5 8 4-6 8 11Z" fill="#fff"/><circle cx="24" cy="9" r="3" fill="#94f8d6"/></svg>生图控制台</div><div class="online" id="online">正在连接</div></div></header>
 <main class="wrap">
-<section class="hero"><div><p class="over">IMAGE DESK &nbsp; / &nbsp; 01</p><h1>智团图像与视频设置</h1><p>在这里保存个人分组密钥，回到 Codex 对话生成。云端任务使用你的智团额度。</p></div>
+<section class="hero"><div><p class="over">IMAGE DESK &nbsp; / &nbsp; 01</p><h1>一把图片密钥，生图也做短片</h1><p>保存自己的智团密钥，回到 Codex 说「做一段 3 秒宣传片」。云端生成 GIF，电脑转成静音 MP4。</p></div>
 <svg viewBox="0 0 340 150" aria-hidden="true"><defs><linearGradient id="ridge" x2="1" y2="0.5"><stop stop-color="#899fff"/><stop offset="1" stop-color="#3458f1"/></linearGradient></defs><g fill="none" stroke="#cbd5f7"><ellipse cx="194" cy="81" rx="136" ry="44" transform="rotate(-16 194 81)"/><circle cx="210" cy="78" r="68"/></g><circle cx="211" cy="65" r="36" fill="#ffbc71"/><path d="M9 128 117 45 160 78 204 55 310 128Z" fill="#b1bffe"/><path d="m59 128 110-63 51 33 43-41 75 71Z" fill="url(#ridge)"/><path d="m104 128 95-42 43 20 31-15 65 37Z" fill="#18369c"/><path d="m89 15 3 11 10 3-10 3-3 10-3-10-10-3 10-3Z" fill="#3458f1"/></svg></section>
 <nav class="jump" aria-label="工作台快捷入口">
   <a href="#settings">填写智团密钥</a>
@@ -19,24 +19,33 @@
 <img id="preview" hidden alt="生成结果">
 </section><div class="grid">
 <form class="panel" id="settings" autocomplete="off"><div class="head"><h2>我的智团密钥</h2><span class="badge" id="state">读取中</span></div>
-<label for="secret">生图 / 共用密钥 <small id="keyHint">仅保存在本机</small></label>
+<label for="secret">GPT 图像全能组 · 图片 API 密钥 <small id="keyHint">仅保存在本机</small></label>
 <div class="secret"><input id="secret" type="password" autocomplete="new-password" placeholder="粘贴自己的智团 API Key" maxlength="4096" spellcheck="false" autofocus><button id="reveal" type="button" aria-label="显示密钥">显示</button></div>
-<p class="note">做动图只需生图密钥和视频组件。在 Codex 说「用图片分组让这张图动起来，导出 3 秒 GIF 和 MP4」。下方独立视频密钥仅用于原生视频。</p>
+<p class="note">文字或参考图都用这把密钥请求 gpt-image-2.6，使用你的图片额度。不需要视频密钥，也不切换分组。</p>
+<p class="note" id="converterState" role="status">正在检查本机转码组件…</p>
+<details><summary>高级设置 · 原生视频接口（普通短片无需设置）</summary>
 <label for="videoMode">云端 AI 视频</label>
 <select id="videoMode"><option value="shared">共用生图密钥</option><option value="separate">独立视频分组密钥</option></select>
 <div id="videoBox" hidden><label for="videoSecret">视频 API 密钥</label>
 <input type="password" id="videoSecret" autocomplete="new-password" maxlength="4096" spellcheck="false"></div>
-<p class="note">只用视频可选独立密钥并留空生图栏。保存为共用会清除独立视频密钥。保存后在 Codex 说「检查智团视频分组」。</p>
+<p class="note">仅供明确指定原生视频接口时使用。保存为共用会清除独立视频密钥。</p>
+</details>
+<details><summary>查看图片接口和静态模型</summary>
 <label for="base">接口地址 <span>Base URL</span></label><input type="url" id="base" readonly placeholder="https://你的服务商域名/v1" spellcheck="false" maxlength="1024"><p class="note">已预设智团官方接口，模型检查及任务请求只向智团发送对应密钥。</p>
-<label for="model">默认模型 <span>Model ID</span></label><input id="model" readonly placeholder="填写服务商提供的生图模型 ID" spellcheck="false" maxlength="180">
+<label for="model">静态生图模型 <span>Model ID</span></label><input id="model" readonly spellcheck="false" maxlength="180">
+</details>
 <p class="tip" id="tip">请使用有图像权限的智团密钥。</p>
 <div class="actions"><button type="submit" class="primary" id="save" disabled>保存为默认配置</button><button type="button" class="danger" id="clear" hidden>清除配置</button></div>
 <p id="msg" role="status" aria-live="polite"></p></form>
-<aside><section class="panel"><div class="head"><h2>其他工具如何接入</h2></div><p class="desc">在支持 OpenAI Images 的工具中，使用以下本地配置。</p>
+<aside><section class="panel"><div class="head"><h2>保存后，回到 Codex</h2></div>
+<p class="desc">首次按提示安装转码组件。然后直接描述画面，或附上要做成动画的图片。</p>
+<p class="tip">做一段 3 秒短片：阳光越过雪峰，云海缓缓翻涌。</p>
+<p class="note">原始 GIF 和 MP4 保存在当前项目的 output/video 目录。</p>
+<details><summary>其他生图工具接入（Codex 无需填写）</summary>
 <div class="row"><b>本地地址 · Base URL</b><div class="copy"><code id="address">http://127.0.0.1:17866/v1</code><button type="button" id="copyBase">复制</button></div></div>
 <div class="row"><b>本地令牌 · API Key</b><div class="copy"><code id="masked">保存密钥后可用</code><button type="button" id="copyKey" disabled>复制</button></div></div>
 <div class="row"><b>模型 · Model</b><div class="copy"><code>default</code><button type="button" id="copyModel">复制</button></div></div>
-<p class="note">default 始终指向左侧保存的模型。更换密钥后，请同步更新其他工具中的本地令牌。</p></section>
+<p class="note">default 始终指向左侧保存的模型。更换密钥后，请同步更新其他工具中的本地令牌。</p></details></section>
 <section class="security"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m12 2 9 4v6q-1 7-9 10-8-3-9-10V6Z"/><path d="m8 12 3 3 5-6"/></svg><div><strong>Windows 本机加密</strong><p>保存配置不会发起生图请求。请妥善保管本地令牌，持有者可以调用接口消耗额度。</p></div></section></aside></div>
 <section class="panel" id="motion">
   <div class="clip-box">

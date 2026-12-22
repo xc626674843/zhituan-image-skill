@@ -57,8 +57,29 @@ with tempfile.TemporaryDirectory() as tmp, chdir(tmp), \
         cfg = dict(base='https://zhituan.club/v1',model='gpt-image-2',key='',token='',revision='')
         config.return_value = cfg
         assert call(2,status=True) == dict(event='image_status',ready=False)
+        cfg['video_key'] = 'demo-private'
+        with patch.object(motion, 'ready', return_value=False):
+            state = call(2, animation_status=True)
+            assert not state['image_configured'] and not state['ready']
+            assert state['gateway_ready'] and not state['converter_ready']
+            cfg.update(key='demo-private',token='demo-token')
+            assert call(3, animation_status=True)['image_configured']
+        with patch.object(motion, 'ready', return_value=True):
+            state = call(animation_status=True)
+            assert state['event']=='animation_status' and state['ready']
+            assert state['model']=='gpt-image-2.6' and not state['upstream_checked']
+        with patch.object(g, 'service', return_value={'service':'image-desk','version':1}), \
+                patch.object(client.subprocess,'Popen',side_effect=AssertionError('port occupied')):
+            try:
+                client.start()
+                raise AssertionError('expected conflict')
+            except g.Error as exc:
+                assert '旧通用版' in str(exc)
+        with patch.object(client, 'start'), patch.object(client.http.client, 'HTTPConnection') as http:
+            http.return_value.getresponse.return_value.status = 404
+            assert not call(1, animation_status=True)['gateway_ready']
+        upstream.assert_not_called()
         browser.assert_not_called()
-        cfg.update(key='demo-private',token='demo-token')
         assert call(status=True) == dict(event='image_status',ready=True)
         png = test_image()
         upstream.return_value = {'data':[{'b64_json': base64.b64encode(png).decode()}]}
@@ -85,4 +106,4 @@ with tempfile.TemporaryDirectory() as tmp, chdir(tmp), \
     finally:
         server.shutdown()
         thread.join()
-print('PASS DESKTOP IMAGE REUSE MP4 ONE_MOCK_REQUEST NO_BROWSER NO_SHORTCUT')
+print('PASS DESKTOP IMAGE REUSE MP4 ONE_MOCK_REQUEST NO_BROWSER NO_SHORTCUT ANIMATION_PREFLIGHT LEGACY_PORT')

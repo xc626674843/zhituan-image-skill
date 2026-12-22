@@ -167,6 +167,7 @@ def generate(c, body):
         con.close()
 
 
+HEALTH = {'service':'zhituan-desk','version':2}
 ANIMATION_MODEL = 'gpt-image-2.6'
 ANIMATION_PATH = '/v1/images/animation'
 ANIMATION_SIZES = ('auto', '1024x1024', '1024x1536', '1536x1024')
@@ -186,7 +187,8 @@ def animate(c, request):
         raise Error('请检查动画模式、图片、提示词、尺寸、帧数和时长。')
     fields = dict(model=ANIMATION_MODEL, output_format='gif', n=1, size=size,
                   frame_count=frames, frame_duration_ms=round(seconds*1000/frames),
-                  prompt='Create a single continuous animated GIF, not a grid or storyboard. '
+                  prompt=f'Create a single continuous {seconds}-second animated GIF, not a grid or storyboard. '
+                         'Use small, evenly spaced changes in motion and keep the subject consistent. '
                          + ('Animate the supplied image, preserving its subject. ' if mode == 'edit' else '')
                          + prompt.strip())
     if not motion.ready():
@@ -257,7 +259,10 @@ class Handler(BaseHTTPRequestHandler):
                 name, mime = assets[self.path]
                 return self.send((HOME / name).read_bytes(), mime=mime)
             if self.path == '/health':
-                return self.send({'service':'zhituan-desk','version':2})
+                return self.send(HEALTH)
+            if self.path == '/animation/status':
+                # Advertise the route without changing /health for older clients.
+                return self.send({'path': ANIMATION_PATH, 'model': ANIMATION_MODEL})
             if self.path == '/config':
                 return self.send(public(load()))
             if self.path == '/video/status':
@@ -353,15 +358,21 @@ class Server(ThreadingHTTPServer):
         super().server_bind()
 
 
-def running():
+def service():
     conn = http.client.HTTPConnection(HOST, PORT, timeout=2)
     try:
         conn.request('GET', '/health')
-        return json.loads(conn.getresponse().read(300)) == {'service':'zhituan-desk','version':2}
-    except (ValueError, OSError, http.client.HTTPException):
-        return False
+        response = conn.getresponse()
+        if response.status == 200:
+            return json.loads(response.read(300))
+    except (ValueError, OSError, http.client.HTTPException, RecursionError):
+        return None
     finally:
         conn.close()
+
+
+def running():
+    return service() == HEALTH
 
 
 def open_page():

@@ -33,10 +33,8 @@ function render(c) {
   $('masked').textContent = c.saved ? 'img-••••••••••••' : '保存密钥后可用';
   $('save').disabled=false;
   $('studio').hidden=!c.ready;
-  const settings=$('settings').closest('.grid');
-  if(c.ready) settings.before($('motion'));
-  else settings.after($('motion'));
-  $('tip').textContent = c.ready ? '更换密钥会刷新本地令牌，其他工具需重新复制令牌。' : '请使用支持 gpt-image-2 的图像分组密钥。仅保存不会扣费。';
+  $('settings').closest('.grid').after($('studio'));
+  $('tip').textContent = c.ready ? '更换密钥会刷新本地令牌，其他工具需重新复制令牌。' : '仅保存不会扣费，保存后再回到 Codex 检查配置。';
 }
 $('reveal').onclick=()=>{
   const reveal=$('secret').type==='password';
@@ -50,7 +48,7 @@ async function submit(fields) {
     render(await call('/config',{...fields, revision:config.revision}));
     if(config.ready) $('msg').scrollIntoView({block:'nearest'});
     else { $('preview').removeAttribute('src'); $('download').removeAttribute('href'); $('preview').hidden=$('download').hidden=$('useResult').hidden=true; $('prompt').value=''; $('feedback').textContent=''; resetGenerated(); }
-    message(!config.saved && !config.separate_video?'已清除配置，原本地令牌已失效。':config.ready?'默认配置已保存。尚未向服务商发起请求。':'视频密钥已加密保存，回到 Codex 检查分组。');
+    message(!config.saved && !config.separate_video?'已清除配置，原本地令牌已失效。':config.ready?'图片密钥已保存。回到 Codex 说「已保存，检查动画配置」。尚未请求智团。':'已保存原生视频密钥。默认短片仍需图片密钥。');
   } catch(e) {message(e.message,true)} finally {$('save').disabled=false}
 }
 $('settings').onsubmit=e=>{
@@ -93,6 +91,7 @@ function clipMessage(text, error=false) {
   $('clipMessage').textContent=text;
 }
 function controls() {
+  $('converterState').textContent=videoReady?'本机转码组件已就绪。':'首次做短片请回到 Codex，按提示安装转码组件（约 39 MB）。';
   $('installVideo').hidden=videoReady;
   $('renderVideo').hidden=!videoReady;
   $('renderVideo').disabled=busy || !source;
@@ -193,4 +192,7 @@ call('/video/status').then(status=>{
   videoReady=status.ready;
   controls();
   clipMessage(videoReady?'组件已就绪，选一张图片开始制作。':'首次使用需单独安装视频组件，不影响生图。');
-}).catch(()=>clipMessage('请检查本机服务，更新后请重启电脑并使用新版启动器。',true));
+}).catch(()=>{
+  $('converterState').textContent='转码组件状态未知，请回到 Codex 复查。';
+  clipMessage('请检查本机服务，更新后请重启电脑并使用新版启动器。',true);
+});

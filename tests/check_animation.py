@@ -109,7 +109,10 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \
         res.read.return_value = gif
         invoke(animate_text=prompt,gif_size='1024x1536')
         assert remote.request.call_args.args[1]=='/v1/images/generations'
+        assert remote.request.call_args.args[3]['Authorization']=='Bearer image-private'
         fields = json.loads(remote.request.call_args.args[2])
+        assert fields['model']=='gpt-image-2.6' and fields['output_format']=='gif'
+        assert '3-second' in fields['prompt']
         assert fields['size']=='1024x1536' and fields['n']==1 and 'image' not in fields
         res.read.return_value = still
         rejected(lambda:invoke(**edit))
@@ -117,8 +120,19 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \
         rejected(lambda:invoke(**edit))
         assert remote.request.call_count==4 and g.STORE.read_bytes()==before
         assert len(list(Path('output/video').glob('*.mp4')))==3
+        # New installation with just one image key, no video configuration.
+        g.STORE = Path(tmp)/'image-only.dpapi'
+        g.save(dict(key='only-private',base='https://zhituan.club/v1',model='gpt-image-2',revision=''))
+        assert not g.load().get('video_key')
+        res.status, res.read.return_value = 200, gif
+        assert invoke(animation_status=True)[0]['ready']
+        assert remote.request.call_count==4
+        assert invoke(animate_text=prompt)[1]['source']=='zhituan-images'
+        assert remote.request.call_count==5
+        assert remote.request.call_args.args[1]=='/v1/images/generations'
+        assert remote.request.call_args.args[3]['Authorization']=='Bearer only-private'
     finally:
         srv.shutdown()
         srv.server_close()
         worker.join()
-print('PASS MOCK_IMAGES EDIT TEXT INPUT_MATCH STATIC_REJECT NO_RETRY KEY_ISOLATION REAL_MP4=90/30',info)
+print('PASS MOCK_IMAGES EDIT TEXT INPUT_MATCH STATIC_REJECT NO_RETRY KEY_ISOLATION IMAGE_ONLY REAL_MP4=90/30',info)

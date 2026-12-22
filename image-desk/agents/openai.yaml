@@ -1,6 +1,6 @@
 interface:
-  display_name: "Image Desk · 智团生图与 AI 视频"
-  short_description: "用智团图片分组生成图片、GIF 和 MP4，或用视频分组生成原生视频"
-  default_prompt: "使用 $image-desk 检查生图和云端视频配置，查询视频分组可见模型，不提交生成任务。"
+  display_name: "Image Desk · 智团生图与短片"
+  short_description: "一把智团图片密钥，文字或图片生成动图，本机转成 MP4"
+  default_prompt: "使用 $image-desk 检查图片密钥、动画接口和本机转码组件。未配置时打开本机设置页，缺组件先询问我。不查视频分组，不生成作品。"
 policy:
   allow_implicit_invocation: true

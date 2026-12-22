@@ -24,6 +24,9 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
     try:
         assert g.running() and b'id="secret"' in req('/') and req('/app.js') and req('/style.css')
         assert req('/config')['saved'] is False
+        assert req('/animation/status') == {'path':'/v1/images/animation','model':'gpt-image-2.6'}
+        html = req('/').decode('utf8')
+        assert 'GPT 图像全能组' in html and html.index('id="secret"') < html.index('<details>') < html.index('id="videoMode"')
         req('/config',{},403,Origin='https://example.invalid')
         req('/config',None,403,Host='attacker.invalid')
         info=req('/config')

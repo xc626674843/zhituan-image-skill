@@ -21,7 +21,11 @@ import sqlite3
 
 
 def start():
-    if not g.running():
+    service = g.service()
+    if service != g.HEALTH:
+        if service == {'service':'image-desk','version':1}:
+            raise g.Error('17866 正在运行旧通用版 Image Desk。请正常重启电脑后先启动智团版，'
+                          '在新版设置页保存自己的图片密钥。两版配置彼此独立。')
         subprocess.Popen([str(Path(sys.executable).with_name('pythonw.exe')), '-I', '-B', str(g.HOME / 'gateway.py')],
                          creationflags=subprocess.CREATE_NO_WINDOW, close_fds=True,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -82,6 +86,35 @@ def export_clip(data, args):
     with file.open('xb') as fp:
         fp.write(clip)
     media(args, file, 'video')
+
+
+def animation_status(args):
+    start()
+    conn = http.client.HTTPConnection(g.HOST, g.PORT, timeout=3)
+    try:
+        conn.request('GET', '/animation/status')
+        res = conn.getresponse()
+        supported = res.status == 200 and json.loads(res.read(512)) == {
+            'path': g.ANIMATION_PATH, 'model': g.ANIMATION_MODEL}
+    except (ValueError, OSError, http.client.HTTPException, RecursionError):
+        supported = False
+    finally:
+        conn.close()
+    cfg = g.load()
+    configured = bool(g.public(cfg)['ready'] and cfg['token'] and cfg['base'] == 'https://zhituan.club/v1')
+    component = motion.ready()
+    if not supported:
+        code, msg = 1, '17866 未确认新版动画接口，请正常重启后先启动新版智团技能。'
+    elif not configured:
+        code, msg = 2, '请在本机设置页保存 GPT 图像全能组图片密钥。'
+    elif not component:
+        code, msg = 3, '图片密钥已保存，首次使用需安装本机转码组件。'
+    else:
+        code, msg = 0, '图片动画本机配置就绪，尚未验证智团权限。'
+    report(args, msg, event='animation_status', ready=code == 0, image_configured=configured,
+           gateway_ready=supported, converter_ready=component, model=g.ANIMATION_MODEL,
+           upstream_checked=False, detail=msg)
+    return code
 
 
 def animation_request(args, seconds):
@@ -160,6 +193,8 @@ def animation(args):
 
 
 def run(args):
+    if getattr(args, 'animation_status', False):
+        return animation_status(args)
     if any(getattr(args,k,None) for k in ('animate_image','animate_text','gif_to_mp4')):
         return animation(args)
     if any(getattr(args, k, None) for k in ('cloud_status','cloud_models','cloud_video_file','jobs','resume')):
@@ -236,6 +271,7 @@ if __name__ == '__main__':
     parser.add_argument('--desktop', action='store_true', help='供 Codex 对话调用，逐行返回状态和绝对路径，不创建桌面快捷方式')
     group = parser.add_mutually_exclusive_group(required=True)
     cloud_jobs.arguments(group, parser)
+    group.add_argument('--animation-status', action='store_true', help='仅检查本机图片密钥、动画接口和转码组件')
     group.add_argument('--animate-image', type=Path, help='智团图片编辑：原图转 GIF 和 MP4')
     group.add_argument('--animate-text', type=Path, help='智团图片生成：从描述文件请求 GIF 和 MP4')
     group.add_argument('--gif-to-mp4', type=Path, help='只验证并转码已有 GIF，不调用智团')

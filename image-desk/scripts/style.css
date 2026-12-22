@@ -26,3 +26,6 @@
   .clip-row .primary{padding:12px 8px}
   .clip-tools .head{flex-wrap:wrap;gap:6px}
 }
+details{margin:16px 0;color:#465677;font-size:14px}
+summary{cursor:pointer;line-height:1.6;font-weight:600}
+summary:focus-visible{outline:2px solid #234be3;outline-offset:3px}
